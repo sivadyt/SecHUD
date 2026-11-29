@@ -3,6 +3,13 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 0.8.7
+
+- **No more SoftLanding alerts at every start.** Windows 11 makes a fresh set of "tips and
+  suggestions" tasks with new names each time you sign in, and SecHUD flagged them as new every
+  time. They are now recognised as Windows' own and left alone. A task in that folder that runs
+  anything else is still flagged.
+
 ## 0.8.6
 
 - **Deny a router forward.** Every port forward on the Router tab has a Deny button. It asks

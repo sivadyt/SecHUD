@@ -498,6 +498,16 @@ namespace SecHUD
         public string Path { get; set; }
     }
 
+    /// <summary>One thing a scheduled task does when it runs.</summary>
+    public class TaskAction
+    {
+        /// <summary>0 = start a program, 5 = call a component registered with Windows (a "COM handler").</summary>
+        public int Type { get; set; }
+        public string Path { get; set; }
+        public string Arguments { get; set; }
+        public string ClassId { get; set; }
+    }
+
     /// <summary>Something that starts by itself: a Run key entry, a startup shortcut, a service or a scheduled task.</summary>
     public class AutorunItem
     {

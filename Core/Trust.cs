@@ -40,6 +40,8 @@ namespace SecHUD
         /// <summary>What a scheduled task runs, as "program arguments". Tests swap this.</summary>
         public static Func<string, string> TaskActionReader = ReadTaskAction;
         public static Func<string, bool> FileExists = File.Exists;
+        /// <summary>The Windows folder, usually C:\Windows. Tests swap this.</summary>
+        public static Func<string> WindowsFolder = () => Environment.GetFolderPath(Environment.SpecialFolder.Windows);
 
         private static readonly object CacheLock = new object();
         private static readonly Dictionary<string, TrustNote> Cache = new Dictionary<string, TrustNote>(StringComparer.OrdinalIgnoreCase);
@@ -128,6 +130,36 @@ namespace SecHUD
                 return Note(TrustNote.Caution, "Runs inside the Windows service host, and the file it loads could not be read.", "runs inside the Windows service host", path);
             }
             return DescribeCommand(imagePath);
+        }
+
+        /// <summary>
+        /// True only for a program that is plainly part of Windows itself: the file is inside the
+        /// Windows folder, Microsoft signed it and Windows trusts that signature, and it is not one
+        /// of the tools (PowerShell, cmd, rundll32...) that run whatever they are handed.
+        /// </summary>
+        public static bool IsWindowsOwnProgram(string command)
+        {
+            try
+            {
+                string arguments;
+                string path = ExtractPath(command, out arguments);
+                if (string.IsNullOrEmpty(path)) return false;
+                string resolved = Resolve(path).Replace('/', '\\');
+                if (resolved.Contains("..") || !FileExists(resolved)) return false;
+
+                string windows = (WindowsFolder() ?? "").TrimEnd('\\');
+                if (windows.Length < 3 || !resolved.StartsWith(windows + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+                if (LocationWarning(resolved).Length > 0) return false; // Windows\Temp is not Windows
+                if (ScriptHosts.Contains(FileNameOf(resolved), StringComparer.OrdinalIgnoreCase)) return false;
+
+                SignatureInfo signature = SignatureReader(resolved);
+                return signature != null && signature.State == SignatureInfo.Trusted
+                    && (signature.Signer ?? "").Trim().StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>The note for a command line such as a Run key value.</summary>

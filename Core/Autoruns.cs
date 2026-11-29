@@ -486,6 +486,83 @@ namespace SecHUD
             WalkTaskFolder(scheduler.GetFolder("\\"), items, 0);
         }
 
+        /// <summary>
+        /// Windows 11 keeps its "tips and suggestions" tasks here, in a folder per user, and makes
+        /// fresh ones with new names at every sign-in. Approving them one by one never ends.
+        /// </summary>
+        public const string ChurnFolder = @"\SoftLanding\";
+
+        /// <summary>True when the current user has registered their own version of a Windows component. Tests swap this.</summary>
+        public static Func<string, bool> UserComOverride = HasUserComOverride;
+
+        /// <summary>
+        /// Decides whether a task in the SoftLanding folder really is one of Windows' own, by what
+        /// it does and not by where it sits. Every action has to be one of:
+        ///   - a call to a Windows component that this user has not replaced with their own, or
+        ///   - a program inside the Windows folder, signed by Microsoft, that is not a script runner.
+        /// Anything else in that folder is tracked and flagged like any other task, so the folder
+        /// is not a hiding place.
+        /// </summary>
+        public static bool IsWindowsOwnTask(string taskPath, IList<TaskAction> actions)
+        {
+            if (string.IsNullOrEmpty(taskPath) || !taskPath.StartsWith(ChurnFolder, StringComparison.OrdinalIgnoreCase)) return false;
+            if (actions == null || actions.Count == 0) return false;
+            foreach (TaskAction action in actions)
+            {
+                if (action == null) return false;
+                if (action.Type == 5)
+                {
+                    string id = (action.ClassId ?? "").Trim();
+                    if (id.Length == 0 || UserComOverride(id)) return false;
+                }
+                else if (action.Type == 0)
+                {
+                    if (!Trust.IsWindowsOwnProgram("\"" + (action.Path ?? "").Trim('"') + "\" " + (action.Arguments ?? ""))) return false;
+                }
+                else
+                {
+                    return false; // the old "send an e-mail" and "show a message" kinds: never Windows' own today
+                }
+            }
+            return true;
+        }
+
+        private static List<TaskAction> ReadActions(dynamic task)
+        {
+            var actions = new List<TaskAction>();
+            try
+            {
+                foreach (dynamic action in task.Definition.Actions)
+                {
+                    var read = new TaskAction { Type = Convert.ToInt32(action.Type), Path = "", Arguments = "", ClassId = "" };
+                    if (read.Type == 0)
+                    {
+                        read.Path = Convert.ToString(action.Path) ?? "";
+                        read.Arguments = Convert.ToString(action.Arguments) ?? "";
+                    }
+                    else if (read.Type == 5)
+                    {
+                        read.ClassId = Convert.ToString(action.ClassId) ?? "";
+                    }
+                    actions.Add(read);
+                }
+            }
+            catch
+            {
+                actions.Clear(); // could not be read, so it cannot be vouched for
+            }
+            return actions;
+        }
+
+        private static bool HasUserComOverride(string classId)
+        {
+            string id = "{" + (classId ?? "").Trim().Trim('{', '}') + "}";
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Classes\CLSID\" + id))
+            {
+                return key != null;
+            }
+        }
+
         private static void WalkTaskFolder(dynamic folder, List<AutorunItem> items, int depth)
         {
             if (depth > 8) return;
@@ -496,6 +573,9 @@ namespace SecHUD
                     string path = Convert.ToString(task.Path) ?? "";
                     // Windows creates and removes its own tasks under this folder all the time.
                     if (path.StartsWith(@"\Microsoft\Windows\", StringComparison.OrdinalIgnoreCase)) continue;
+                    // It does the same in a second folder, but that one any program may write to,
+                    // so a task there is only skipped once it has been checked to be Windows' own.
+                    if (path.StartsWith(ChurnFolder, StringComparison.OrdinalIgnoreCase) && IsWindowsOwnTask(path, ReadActions(task))) continue;
                     items.Add(new AutorunItem { Kind = "task", Name = path, Command = "", Technique = "T1053.005" });
                 }
             }

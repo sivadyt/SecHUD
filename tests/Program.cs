@@ -73,6 +73,7 @@ static partial class Tests
             WeeklySummary();
             IgnoredPrograms();
             RouterDenyAndIgnore();
+            WindowsOwnTasks();
             PlatformTests();
         }
         catch (Exception ex)
@@ -1505,6 +1506,89 @@ static partial class Tests
         finally
         {
             Upnp.Deleter = realDeleter;
+        }
+    }
+}
+
+static partial class Tests
+{
+    static void WindowsOwnTasks()
+    {
+        const string folder = "\\SoftLanding\\S-1-5-21-1111111111-2222222222-3333333333-1001\\";
+        const string component = "{0358B920-0AC7-461F-98F4-58E32CD89148}";
+        const string windowsTool = "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SoftLandingTask.exe";
+        Func<string, SignatureInfo> realReader = Trust.SignatureReader;
+        Func<string, bool> realExists = Trust.FileExists;
+        Func<string> realWindows = Trust.WindowsFolder;
+        Func<string, bool> realOverride = Autoruns.UserComOverride;
+        try
+        {
+            var microsoft = new SignatureInfo { State = SignatureInfo.Trusted, Signer = "Microsoft Windows" };
+            var signatures = new Dictionary<string, SignatureInfo>(StringComparer.OrdinalIgnoreCase)
+            {
+                { windowsTool, microsoft },
+                { "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", microsoft },
+                { "C:\\Windows\\Temp\\dropped.exe", microsoft },
+                { "C:\\Windows\\unsigned.exe", new SignatureInfo { State = SignatureInfo.None } },
+                { "C:\\Windows\\thirdparty.exe", new SignatureInfo { State = SignatureInfo.Trusted, Signer = "Some Vendor Ltd" } },
+                { "C:\\Windows\\tampered.exe", new SignatureInfo { State = SignatureInfo.Broken, Signer = "Microsoft Windows" } },
+                { "C:\\Users\\ty\\AppData\\Roaming\\helper.exe", microsoft },
+                { "C:\\WindowsFake\\tool.exe", microsoft }
+            };
+            Trust.WindowsFolder = () => "C:\\Windows";
+            Trust.FileExists = path => signatures.ContainsKey(path);
+            Trust.SignatureReader = path => signatures[path];
+            var replaced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Autoruns.UserComOverride = id => replaced.Contains(id);
+
+            Func<string, TaskAction> component5 = id => new TaskAction { Type = 5, ClassId = id };
+            Func<string, string, TaskAction> program = (path, args) => new TaskAction { Type = 0, Path = path, Arguments = args };
+
+            Check("the churning Windows tips tasks are recognised by what they do", Autoruns.IsWindowsOwnTask(folder + "SoftLandingTriggerTask-128000000001615609-Render-{897A91CB-9D70-4070-B251-6EFA349DE229}", new[] { component5(component) })
+                && Autoruns.IsWindowsOwnTask("\\softlanding\\S-1-5-21-1\\SoftLandingCreativeManagementTask", new[] { program(windowsTool, "") })
+                && Autoruns.IsWindowsOwnTask(folder + "Both", new[] { component5(component), program("\"" + windowsTool + "\"", "/run") }));
+
+            Check("only that one folder gets the pass, not a lookalike or any other", !Autoruns.IsWindowsOwnTask("\\SoftLandingX\\Task", new[] { component5(component) }) && !Autoruns.IsWindowsOwnTask("\\Updater", new[] { component5(component) })
+                && !Autoruns.IsWindowsOwnTask("\\Other\\SoftLanding\\Task", new[] { component5(component) }) && !Autoruns.IsWindowsOwnTask(null, new[] { component5(component) }) && !Autoruns.IsWindowsOwnTask("", new[] { component5(component) }));
+
+            Check("a task hiding in that folder that runs someone's program is still flagged",
+                !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Users\\ty\\AppData\\Roaming\\helper.exe", "") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\WindowsFake\\tool.exe", "") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Windows\\Temp\\dropped.exe", "") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Windows\\..\\Users\\ty\\AppData\\Roaming\\helper.exe", "") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Gone\\missing.exe", "") }));
+            Check("so is one that uses PowerShell, or a Windows-folder file Microsoft did not sign",
+                !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-enc AAAA") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Windows\\unsigned.exe", "") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Windows\\thirdparty.exe", "") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Evil", new[] { program("C:\\Windows\\tampered.exe", "") }));
+            Check("one bad action spoils the whole task, and a task that cannot be read gets no pass",
+                !Autoruns.IsWindowsOwnTask(folder + "Mixed", new[] { component5(component), program("C:\\Users\\ty\\AppData\\Roaming\\helper.exe", "") })
+                && !Autoruns.IsWindowsOwnTask(folder + "Empty", new TaskAction[0]) && !Autoruns.IsWindowsOwnTask(folder + "Null", null)
+                && !Autoruns.IsWindowsOwnTask(folder + "NullAction", new TaskAction[] { null })
+                && !Autoruns.IsWindowsOwnTask(folder + "Mail", new[] { new TaskAction { Type = 6 } }) && !Autoruns.IsWindowsOwnTask(folder + "NoId", new[] { component5("") }));
+
+            replaced.Add(component);
+            Check("a Windows component this user has swapped for their own is not trusted", !Autoruns.IsWindowsOwnTask(folder + "Hijacked", new[] { component5(component) }));
+
+            Check("only a Microsoft-signed, non-script program inside the Windows folder counts as part of Windows", Trust.IsWindowsOwnProgram("\"" + windowsTool + "\" /x") && !Trust.IsWindowsOwnProgram("C:\\Windows\\thirdparty.exe") && !Trust.IsWindowsOwnProgram("") && !Trust.IsWindowsOwnProgram(null));
+            Trust.SignatureReader = path => { throw new InvalidOperationException("boom"); };
+            Check("if Windows cannot answer about a file, it is not vouched for", !Trust.IsWindowsOwnProgram(windowsTool));
+        }
+        finally
+        {
+            Trust.SignatureReader = realReader;
+            Trust.FileExists = realExists;
+            Trust.WindowsFolder = realWindows;
+            Autoruns.UserComOverride = realOverride;
+        }
+
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
+            string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            Check("on this PC: Notepad counts as part of Windows, this test program and PowerShell do not", Trust.IsWindowsOwnProgram(notepad) && !Trust.IsWindowsOwnProgram("\"" + self + "\"") && !Trust.IsWindowsOwnProgram("powershell.exe -c x"));
+            Check("on this PC: an unused component id has no per-user replacement", !Autoruns.UserComOverride("{00000000-DEAD-BEEF-0000-000000000001}"));
         }
     }
 }

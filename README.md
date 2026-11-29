@@ -330,6 +330,11 @@ Everything is plain JSON or text under `%LOCALAPPDATA%\SecHUD`:
 
 - Scheduled tasks under `\Microsoft\Windows\` are not tracked, because Windows adds and removes its
   own tasks there constantly.
+- Windows 11 also remakes its "tips and suggestions" tasks under `\SoftLanding\` at every sign-in.
+  Those are skipped too, but only after a check, because any program can write to that folder: a
+  task there is skipped only if everything it does is a call to a Windows component you have
+  not replaced, or a Microsoft-signed program inside the Windows folder that is not a script
+  runner. Anything else in that folder is flagged as usual.
 - Services and tasks are tracked by name, so a changed binary path on an existing service is not flagged.
 - The Ports check on a device tries about 30 common ports, not all 65535.
 - The router list needs UPnP switched on in the router. Many ship with it off, and the row then reads `NO UPNP`.
