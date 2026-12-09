@@ -1968,6 +1968,11 @@ static partial class Tests
         result = Defender.Read("file", "C:\\Temp\\bad.exe", Ran(0, dirty));
         Check("a threat in the output counts even when the exit code is 0 (found and removed)", result.Outcome == Defender.Found);
 
+        // Seen on a real Windows machine: an excluded file is not scanned at all, and the exit code is still 0.
+        const string skipped = "Scan starting...\r\nScan finished.\r\nScanning C:\\Temp\\setup.exe was skipped.\r\n";
+        result = Defender.Read("file", "C:\\Temp\\setup.exe", Ran(0, skipped));
+        Check("a skipped file is never called clean", result.Outcome == Defender.Skipped && !result.Verified && result.Summary == "Defender skipped \"setup.exe\" and did not check it." && result.Advice.Contains("exclusion list"));
+
         // Quick and full scans print no verdict, so only the exit code speaks, and it is not over-read.
         result = Defender.Read("quick", "", Ran(0, "Scan starting...\r\nScan finished.\r\n"));
         Check("exit code 0 is reported as nothing left to deal with, not as nothing found", result.Outcome == Defender.Clean && result.Summary == "The quick scan finished. Defender reports nothing that still needs dealing with.");
@@ -1996,6 +2001,20 @@ static partial class Tests
             result = Defender.Scan("file", "C:\\Temp\\setup.exe", false);
             Check("a scan runs the scanner that was found, with the file in quotes", result.Outcome == Defender.Clean && calls.SequenceEqual(new[] { "C:\\Defender\\MpCmdRun.exe -Scan -ScanType 3 -File \"C:\\Temp\\setup.exe\"" }));
             Check("stopping a scan asks Defender to cancel", Defender.Cancel(false) && calls.Last() == "C:\\Defender\\MpCmdRun.exe -Scan -Cancel");
+
+            // An excluded file: checked anyway, without removal, and the exclusion is pointed out.
+            calls.Clear();
+            Defender.Runner = (exe, arguments, seconds, elevated) => { calls.Add(arguments); return Ran(0, arguments.Contains("-DisableRemediation") ? clean : skipped); };
+            result = Defender.Scan("file", "C:\\Temp\\setup.exe", false);
+            Check("a file Defender is set to skip is checked anyway", calls.Count == 2 && calls[1].EndsWith(" -DisableRemediation") && result.Outcome == Defender.Clean
+                && result.Summary == "Defender is set to skip \"setup.exe\", so SecHUD had it checked anyway: no threats found." && result.Advice.Contains("exclusion list"));
+            Defender.Runner = (exe, arguments, seconds, elevated) => Ran(arguments.Contains("-DisableRemediation") ? 2 : 0, arguments.Contains("-DisableRemediation") ? dirty : skipped);
+            result = Defender.Scan("file", "C:\\Temp\\bad.exe", false);
+            Check("a threat hiding behind an exclusion is found, and the user is told it was not removed", result.Outcome == Defender.Found
+                && result.Summary == "Defender is set to skip \"bad.exe\". Checked anyway, it matches Virus:DOS/EICAR_Test_File." && result.Advice.Contains("has not removed it"));
+            Defender.Runner = (exe, arguments, seconds, elevated) => Ran(0, skipped);
+            Check("if it is skipped even then, that is what is reported", Defender.Scan("file", "C:\\Temp\\setup.exe", false).Outcome == Defender.Skipped);
+            Defender.Runner = (exe, arguments, seconds, elevated) => { calls.Add(exe + " " + arguments + (elevated ? " (elevated)" : "")); return Ran(0, clean); };
 
             calls.Clear();
             Defender.Products = () => new List<AvProduct> { new AvProduct { Name = "Windows Defender", Enabled = false }, new AvProduct { Name = "Norton 360", Enabled = true, UpToDate = true } };
@@ -2046,11 +2065,35 @@ static partial class Tests
                 if (tool.Length == 0) Console.WriteLine("SKIP  no Defender scanner on this PC");
                 else
                 {
-                    ToolRun raw = Defender.RunTool(tool, Defender.Arguments("file", harmless), 300, false);
-                    VirusScanResult real = Defender.Read("file", harmless, raw);
-                    Console.WriteLine("INFO  real Defender scan of a harmless file: exit " + raw.ExitCode + " | " + real.Outcome + " | " + real.Summary);
-                    Console.WriteLine("INFO  scanner output: [" + (raw.Output ?? "").Replace("\r", "").Replace("\n", " // ") + "]");
+                    Func<string, string> oneLine = text => (text ?? "").Replace("\r", "").Replace("\n", " // ");
+                    VirusScanResult real = Defender.Scan("file", harmless, false);
+                    Console.WriteLine("INFO  real Defender scan of a harmless file: " + real.Outcome + (real.Verified ? " (said by the scanner)" : "") + " | " + real.Summary);
                     Check("a harmless file is never reported as a threat by the real scanner", real.Outcome != Defender.Found && real.Summary.Length > 0);
+
+                    // On the build machine only: the industry's standard harmless test file, which every antivirus
+                    // reports as a threat on purpose. It checks the wording for a real detection. Never written on a user's PC.
+                    if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+                    {
+                        string testFile = Path.Combine(Path.GetTempPath(), "sechud-eicar-" + Guid.NewGuid().ToString("N") + ".com");
+                        try
+                        {
+                            File.WriteAllText(testFile, "X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + "EICAR-STANDARD-" + "ANTIVIRUS-TEST-FILE!$H+H*", System.Text.Encoding.ASCII);
+                            ToolRun plain = Defender.RunTool(tool, Defender.Arguments("file", testFile) + " -DisableRemediation", 300, false);
+                            Console.WriteLine("INFO  scanner output for the test file: exit " + plain.ExitCode + " [" + oneLine(plain.Output) + "]");
+                            VirusScanResult caught = Defender.Read("file", testFile, plain);
+                            Console.WriteLine("INFO  read as: " + caught.Outcome + " | " + caught.Summary);
+                            if (caught.Outcome == Defender.Found) Check("a real detection is read with the threat's name", caught.Threats.Count > 0 && caught.Summary.Contains(caught.Threats[0]));
+                            else Console.WriteLine("SKIP  the build machine's Defender did not flag the test file, so the detection wording was not checked against the real scanner");
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine("SKIP  the test file could not be written or scanned: " + ex.Message);
+                        }
+                        finally
+                        {
+                            try { File.Delete(testFile); } catch { }
+                        }
+                    }
                 }
             }
             finally

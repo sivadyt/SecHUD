@@ -154,7 +154,7 @@ namespace SecHUD
         {
             string now = DateTime.Now.ToString("s");
             VirusStatus = LastScanText(now, result.Summary);
-            bool worrying = result.Outcome == Defender.Found || result.Outcome == Defender.Unsure;
+            bool worrying = result.Outcome == Defender.Found || result.Outcome == Defender.Unsure || result.Outcome == Defender.Skipped;
 
             if (!demoMode)
             {
@@ -166,7 +166,7 @@ namespace SecHUD
                 });
             }
 
-            // A scan of one file was asked for by name, and anything but a clean result needs to be seen.
+            // A scan of one file was asked for by name, and anything but a plain clean result needs to be seen.
             if ((result.Kind == "file" || result.Outcome != Defender.Clean) && ShowMessage != null && !virusStopAsked)
                 ShowMessage(result.Summary + (string.IsNullOrEmpty(result.Advice) ? "" : "\n\n" + result.Advice));
             else

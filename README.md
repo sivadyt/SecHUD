@@ -296,7 +296,9 @@ file's SHA-256 fingerprint. The file itself is never sent anywhere.
 
 Defender's scanner only reports "nothing left to deal with" or "something needs attention", so
 SecHUD never claims more than that. A clean result means the file matches nothing Defender
-knows about. It is not proof that a brand new program is safe. On some PCs Windows asks for
+knows about. It is not proof that a brand new program is safe. If Defender is set to skip a
+file (an exclusion), SecHUD says so and has the file checked anyway, because an exclusion is
+also where malware hides. On some PCs Windows asks for
 permission before a scan can start. SecHUD tells you first, then Windows shows its own prompt.
 If another antivirus is protecting the PC, Windows switches Defender off, and SecHUD points you
 to that program.

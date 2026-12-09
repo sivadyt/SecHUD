@@ -32,12 +32,15 @@ namespace SecHUD
         public string Kind { get; set; }
         public string Target { get; set; }
         /// <summary>
-        /// clean (nothing left to deal with), found (a threat was reported), unsure (Defender says
-        /// something needs attention but not what), permission (Windows wants the user's OK first),
-        /// unavailable (Defender is not the scanner on this PC) or failed.
+        /// clean (nothing left to deal with), found (a threat was reported), skipped (Defender is set
+        /// to leave this file alone and did not check it), unsure (Defender says something needs
+        /// attention but not what), permission (Windows wants the user's OK first), unavailable
+        /// (Defender is not the scanner on this PC) or failed.
         /// </summary>
         public string Outcome { get; set; }
         public List<string> Threats { get; set; }
+        /// <summary>True when the scanner itself said "no threats" or named one, not just an exit code.</summary>
+        public bool Verified { get; set; }
         public string Summary { get; set; }
         public string Advice { get; set; }
     }
@@ -55,10 +58,12 @@ namespace SecHUD
         public const string Clean = "clean";
         public const string Found = "found";
         public const string Unsure = "unsure";
+        public const string Skipped = "skipped";
         public const string Permission = "permission";
         public const string Unavailable = "unavailable";
         public const string Failed = "failed";
 
+        private const string ExclusionsWhere = "Windows Security, Virus and threat protection settings, Exclusions";
         private const string HistoryAdvice = "Open Windows Security, then Protection history, to see what it found and what was done about it.";
 
         /// <summary>Replaceable so tests never start a real scan.</summary>
@@ -134,8 +139,27 @@ namespace SecHUD
         {
             string blocked = WhyNot();
             if (blocked.Length > 0) return new VirusScanResult { Kind = kind, Target = path ?? "", Outcome = Unavailable, Summary = blocked };
-            ToolRun run = Runner(ToolFinder(), Arguments(kind, path), TimeoutFor(kind), elevated);
-            return Read(kind, path, run);
+            string tool = ToolFinder();
+            VirusScanResult result = Read(kind, path, Runner(tool, Arguments(kind, path), TimeoutFor(kind), elevated));
+            if (kind != "file" || result.Outcome != Skipped) return result;
+
+            // Defender is set to leave this file alone (an exclusion). An exclusion is also where malware
+            // hides, so have it checked anyway. In this mode Defender looks but does not remove.
+            VirusScanResult forced = Read(kind, path, Runner(tool, Arguments(kind, path) + " -DisableRemediation", TimeoutFor(kind), elevated));
+            if (forced.Outcome == Clean && forced.Verified)
+            {
+                forced.Summary = "Defender is set to skip \"" + Guide.FileName(path) + "\", so SecHUD had it checked anyway: no threats found.";
+                forced.Advice = "Something put this file or its folder on Defender's exclusion list. If that was not you, take it off the list: " + ExclusionsWhere + ".";
+                return forced;
+            }
+            if (forced.Outcome == Found)
+            {
+                forced.Summary = "Defender is set to skip \"" + Guide.FileName(path) + "\". Checked anyway, it "
+                    + (forced.Threats.Count > 0 ? "matches " + Guide.JoinWords(forced.Threats) + "." : "is reported as a threat.");
+                forced.Advice = "Because of the exclusion, Defender has not removed it. Take the file or its folder off the exclusion list (" + ExclusionsWhere + "), then run a quick scan.";
+                return forced;
+            }
+            return result;
         }
 
         /// <summary>Asks Defender to stop a quick or full scan that is running.</summary>
@@ -183,6 +207,7 @@ namespace SecHUD
             if (count > 0)
             {
                 result.Outcome = Found;
+                result.Verified = true;
                 result.Threats = ThreatLine.Matches(output).Cast<Match>().Select(m => m.Groups[1].Value.Trim()).Where(t => t.Length > 0).Distinct().ToList();
                 result.Summary = "Defender found " + (count == 1 ? "a threat" : count + " threats") + (kind == "file" ? " in " + what : "")
                     + (result.Threats.Count > 0 ? ": " + Guide.JoinWords(result.Threats) + "." : ".");
@@ -191,8 +216,16 @@ namespace SecHUD
             else if (output.IndexOf("found no threats", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 result.Outcome = Clean;
+                result.Verified = true;
                 result.Summary = "Defender scanned " + what + " and found no threats.";
                 result.Advice = "A clean scan means it matches nothing Defender knows about. It is not proof that a brand new program is safe.";
+            }
+            else if (output.IndexOf("was skipped", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                // Seen on a real PC: exit code 0 and "Scanning <file> was skipped." Nothing was checked, so it is not clean.
+                result.Outcome = Skipped;
+                result.Summary = "Defender skipped " + what + " and did not check it.";
+                result.Advice = "That usually means the file or its folder is on Defender's exclusion list. Look at " + ExclusionsWhere + ". A program that adds itself to that list is a warning sign.";
             }
             else if (error.Success && error.Groups[1].Value.Equals("80070005", StringComparison.OrdinalIgnoreCase))
             {
