@@ -1039,6 +1039,7 @@ namespace SecHUD
         /// </summary>
         public async Task QuickScanAsync(string reason)
         {
+            if (demoMode) return; // the demo shows made-up findings and never looks at this PC
             quickReason = reason ?? "";
             if (quickRunning)
             {
@@ -1082,6 +1083,7 @@ namespace SecHUD
 
         public async Task ScanAsync(bool approve)
         {
+            if (demoMode) { FooterNote = DemoNote; return; }
             if (IsScanning) return;
             IsScanning = true;
             try
@@ -1922,6 +1924,13 @@ namespace SecHUD
                 + (string.IsNullOrEmpty(item.NoteText) ? "" : "\n" + item.NoteText + "\n")
                 + "\nA record is kept, and the Restore button under the list puts it back.";
             if (Confirm == null || !Confirm(question)) return;
+            if (demoMode)
+            {
+                // Nothing in the demo is real, so nothing in Windows is touched.
+                item.IsNew = false;
+                MarkHomeStale();
+                return;
+            }
 
             var target = new AutorunItem { Kind = item.RawKind, Name = item.Name, Command = item.Command };
             try
@@ -1958,7 +1967,7 @@ namespace SecHUD
         /// <summary>Restore: put a denied startup item back, and trust it so it is not flagged again.</summary>
         public async void RestoreAutorun(RemovedViewModel item)
         {
-            if (item == null) return;
+            if (item == null || demoMode) return;
             string question = "Put this startup item back into Windows?\n\n" + item.Kind + ":  " + item.Name + "\n"
                 + (string.IsNullOrEmpty(item.Command) ? "" : item.Command + "\n");
             if (Confirm == null || !Confirm(question)) return;
@@ -2056,7 +2065,7 @@ namespace SecHUD
             device.OpenPorts = "SCANNING...";
             try
             {
-                List<PortHit> hits = await PortScanner.ScanAsync(ip, 600);
+                List<PortHit> hits = demoMode ? DemoHits() : await PortScanner.ScanAsync(ip, 600);
                 string summary = PortScanner.Describe(hits);
                 List<DoorRow> doors = Doors.Describe(hits, ip, lastResult == null ? null : lastResult.Router);
                 device.ShowDoors(doors.Select(d => new DoorViewModel(this, d)));
@@ -2232,7 +2241,7 @@ namespace SecHUD
                 config = updated;
 
                 bool wantStartup = SetStartWithWindows;
-                if (wantStartup != StartupEntry.IsEnabled())
+                if (!demoMode && wantStartup != StartupEntry.IsEnabled())
                 {
                     StartupEntry.Set(wantStartup);
                     if (wantStartup) TrustOwnStartupEntry();

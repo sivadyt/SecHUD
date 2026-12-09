@@ -26,6 +26,9 @@ changed is how SecHUD talks to you.
 - **Recommended or Custom.** Settings opens with two choices. Recommended picks the safe
   settings for you and shows what it turned on. Custom unlocks every switch. A new install
   starts on Recommended. If you already had settings, nothing is changed until you choose.
+- **A demo with made-up findings.** Start `SecHUD.exe --demo` to see every screen with fake
+  devices and alerts. Nothing is scanned, and nothing real is shown or changed. Handy for
+  screenshots. The same demo is opened on every build to check that each screen still works.
 
 ## 0.8.7
 

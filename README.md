@@ -233,6 +233,12 @@ administrator, a new disabled local account (T1136.001).
 folder and starts it with `--test-update`, which offers the latest release whatever version the
 copy is. Click the button and watch it download, close and reopen.
 
+`SecHUD.exe --demo` opens the window on made-up findings: fake devices, a fake startup program
+and fake router ports. Nothing is scanned, nothing real is shown, and the buttons change nothing
+on your PC or router. It keeps its files in a scratch folder and can run next to your real copy.
+Use it for screenshots. Every build also opens each screen of this demo once
+(`--self-test=<file>`) and fails if any of them cannot be drawn.
+
 `run-tests.cmd` builds and runs the automated tests. They cover the detection rules, baselines,
 parsers and the window's logic using fake inputs and a temporary folder, so they never touch
 your real data or send anything.

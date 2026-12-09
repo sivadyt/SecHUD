@@ -9,6 +9,8 @@ namespace SecHUD
     public partial class App : Application
     {
         private Mutex instanceLock;
+        private string selfTestError;
+        private bool selfTest;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -19,6 +21,18 @@ namespace SecHUD
 
             // "--test-update" offers the latest release whatever version this copy is, to try the update button.
             if (e.Args.Any(a => string.Equals(a, "--test-update", StringComparison.OrdinalIgnoreCase))) Updater.OfferAnyRelease = true;
+
+            // "--demo" opens the window on made-up findings: nothing is scanned and nothing real is shown or
+            // changed. It is for screenshots. "--self-test=<file>" does the same, opens every screen once,
+            // writes what went wrong (or OK) to the file and exits. The build runs it on every change.
+            string selfTestFile = e.Args.Where(a => a.StartsWith("--self-test", StringComparison.OrdinalIgnoreCase))
+                .Select(a => a.Contains("=") ? a.Substring(a.IndexOf('=') + 1).Trim('"') : "").FirstOrDefault();
+            selfTest = selfTestFile != null;
+            if (selfTest || e.Args.Any(a => string.Equals(a, "--demo", StringComparison.OrdinalIgnoreCase)))
+            {
+                RunDemo(selfTestFile);
+                return;
+            }
 
             // One copy at a time: two scanners would fight over the same data files. After an
             // update the old copy is still closing, so the new one waits for it to let go.
@@ -55,8 +69,52 @@ namespace SecHUD
             if (!startHidden || afterUpdate) window.Show();
         }
 
+        /// <summary>The demo keeps its files in a scratch folder and runs next to a real copy without disturbing it.</summary>
+        private void RunDemo(string selfTestFile)
+        {
+            string scratch = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SecHUD-demo-" + Guid.NewGuid().ToString("N"));
+            int exitCode = 0;
+            try
+            {
+                System.IO.Directory.CreateDirectory(scratch);
+                Store.UseDirectory(scratch);
+                DispatcherUnhandledException += OnUnhandledException;
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+                var window = new MainWindow(true);
+                MainWindow = window;
+                window.Show();
+                if (!selfTest) return; // the demo stays open until its window is closed
+
+                string problem = window.RunSelfTest();
+                if (string.IsNullOrEmpty(problem)) problem = selfTestError ?? "";
+                exitCode = problem.Length == 0 ? 0 : 1;
+                WriteSelfTest(selfTestFile, problem.Length == 0 ? "OK: every screen opened." : "FAILED\r\n" + problem);
+            }
+            catch (Exception ex)
+            {
+                exitCode = 1;
+                if (selfTest) WriteSelfTest(selfTestFile, "FAILED\r\n" + ex);
+                else MessageBox.Show("The demo could not start:\n\n" + ex.Message, "SecHUD", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            Environment.ExitCode = exitCode;
+            Shutdown(exitCode);
+        }
+
+        private static void WriteSelfTest(string file, string text)
+        {
+            try { if (!string.IsNullOrEmpty(file)) System.IO.File.WriteAllText(file, text); } catch { }
+        }
+
         private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
+            if (selfTest)
+            {
+                // No message box during the self test: the first error is kept and reported at the end.
+                if (selfTestError == null) selfTestError = e.Exception.ToString();
+                e.Handled = true;
+                return;
+            }
             Store.LogError("ui", e.Exception);
             MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message
                 + "\n\nDetails were saved to:\n" + Store.ErrorPath,

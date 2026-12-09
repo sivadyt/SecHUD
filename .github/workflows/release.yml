@@ -49,6 +49,19 @@ jobs:
           & tests\bin\Release\SecHUD.Tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'A test failed.' }
 
+      # Starts the real window on made-up findings, opens every area and tab once, and fails if
+      # anything in a layout throws. Nothing is scanned and no real data is involved.
+      - name: Open every screen once
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'sechud-self-test.txt'
+          $app = Start-Process (Resolve-Path 'bin\Release\SecHUD.exe').Path -ArgumentList "--self-test=$out" -PassThru
+          if (-not $app.WaitForExit(120000)) { $app | Stop-Process -Force; throw 'The self test did not finish in two minutes.' }
+          if (-not (Test-Path $out)) { throw 'The self test wrote no result.' }
+          $result = Get-Content $out -Raw
+          Write-Host $result
+          if (-not $result.StartsWith('OK')) { throw 'A screen failed to open.' }
+
       - name: Build the installer
         run: dotnet build setup\SecHUD.Setup.csproj -c Release -nologo
 

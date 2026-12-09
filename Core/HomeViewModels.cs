@@ -491,7 +491,7 @@ namespace SecHUD
                 Store.Save(Store.ConfigPath, updated);
                 config = updated;
 
-                if (!startup)
+                if (!startup && !demoMode)
                 {
                     try { StartupEntry.Set(true); TrustOwnStartupEntry(); }
                     catch (Exception ex) { Store.LogError("startup entry", ex); }
@@ -509,6 +509,110 @@ namespace SecHUD
                 Store.LogError("recommended", ex);
                 SettingsStatus = "Not changed: " + ex.Message;
             }
+        }
+
+        // ---- demo: made-up findings, for screenshots and for checking that every screen opens ----
+
+        private const string DemoNote = "Demo: these findings are made up. Nothing here comes from your PC or your network.";
+        private bool demoMode;
+
+        public bool IsDemo { get { return demoMode; } }
+
+        private static List<PortHit> DemoHits()
+        {
+            return new[] { 135, 139, 445, 3389, 5357, 32400 }.Select(port => new PortHit { Port = port, Service = PortScanner.CommonPorts[port] }).ToList();
+        }
+
+        /// <summary>
+        /// Fills every list with made-up findings and never scans. Used by "SecHUD.exe --demo", so a
+        /// screenshot shows no real names or addresses, and by the build's check that every screen opens.
+        /// Call it in place of Start(), with storage already pointed at a scratch folder.
+        /// </summary>
+        public void LoadDemo()
+        {
+            if (started) return;
+            started = true;
+            demoMode = true;
+            uiContext = System.Threading.SynchronizationContext.Current;
+            Upnp.Deleter = (protocol, port) => ""; // "Close all" must never reach a real router from the demo
+
+            config = AppConfig.CreateNew();
+            config.Welcomed = true;
+            Store.Save(Store.ConfigPath, config);
+            LoadSettingsForm();
+            ApplyTabs();
+
+            DateTime now = DateTime.Now;
+            var result = new ScanResult { Time = now, Config = config, Level = "ELEVATED", Elevated = true, Ticker = now.ToString("HH:mm") + " new autorun (run): Updater" };
+            result.PcRows.Add(new CheckRow("ANTIVIRUS", "Defender | sigs 3h", false, true));
+            result.PcRows.Add(new CheckRow("FIREWALL", "3/3 profiles", false, true));
+            result.PcRows.Add(new CheckRow("FAILED LOGINS 24H", "0", false, true));
+            result.PcRows.Add(new CheckRow("LISTENING PORTS", "5 | 0 new", false, true));
+            result.PcRows.Add(new CheckRow("AUTORUNS", "5 | 1 new", true, false));
+            result.PcRows.Add(new CheckRow("LOCAL ACCOUNTS", "2 users | 1 admins", false, true));
+            result.PcRows.Add(new CheckRow("DETECTIONS", "0 open", false, true));
+            result.NetRows.Add(new CheckRow("LAN DEVICES", "7 | 0 unknown | 1 guest", false, true));
+            result.NetRows.Add(new CheckRow("GATEWAY", "mac ok", false, true));
+            result.NetRows.Add(new CheckRow("DNS SERVERS", "192.168.1.1", false, true));
+            result.NetRows.Add(new CheckRow("WI-FI TWIN CHECK", "1 known | 0 new", false, true));
+            result.NetRows.Add(new CheckRow("ROUTER FORWARDS", "9 | 7 new", true, false));
+
+            string seen = now.AddMinutes(-2).ToString("s");
+            string[][] devices =
+            {
+                new[] { "00-1A-2B-00-00-01", "192.168.1.1", "Router" },
+                new[] { "00-1A-2B-00-00-02", "192.168.1.20", "Living room TV" },
+                new[] { "00-1A-2B-00-00-03", "192.168.1.21", "Front door camera" },
+                new[] { "00-1A-2B-00-00-04", "192.168.1.30", "Office PC" },
+                new[] { "00-1A-2B-00-00-05", "192.168.1.31", "Printer" },
+                new[] { "00-1A-2B-00-00-06", "192.168.1.40", "Game console" }
+            };
+            foreach (string[] d in devices)
+                result.Devices.Add(new DeviceRecord { Mac = d[0], Ip = d[1], Name = d[2], Approved = true, Online = true, LastSeen = seen, Watched = d[2] == "Front door camera" });
+            result.Devices.Add(new DeviceRecord { Mac = "DA-1A-2B-00-00-07", Ip = "192.168.1.52", Name = "", Approved = false, Guest = true, Online = true, LastSeen = seen });
+
+            string plex = @"C:\Program Files\Plex\Plex Media Server\Plex Media Server.exe";
+            result.Ports.Add(new PortInfo { Port = 135, Process = "svchost", Path = @"C:\Windows\System32\svchost.exe" });
+            result.Ports.Add(new PortInfo { Port = 445, Process = "System", Path = "" });
+            result.Ports.Add(new PortInfo { Port = 3389, Process = "svchost", Path = @"C:\Windows\System32\svchost.exe" });
+            result.Ports.Add(new PortInfo { Port = 5357, Process = "System", Path = "" });
+            result.Ports.Add(new PortInfo { Port = 32400, Process = "Plex Media Server", Path = plex });
+
+            string temp = @"C:\Users\you\AppData\Local\Temp\updater.exe";
+            result.Autoruns.Add(new AutorunItem { Kind = "run", Name = @"HKCU\Run\Updater", Command = temp, Technique = "T1547.001", IsNew = true,
+                Note = new TrustNote { Level = TrustNote.Warn, Text = "It is not signed, and it runs from a temp folder. Programs you installed on purpose rarely look like this.", Short = "not signed, temp folder", Path = temp } });
+            result.Autoruns.Add(new AutorunItem { Kind = "run", Name = @"HKCU\Run\OneDrive", Command = "OneDrive.exe /background", Technique = "T1547.001" });
+            result.Autoruns.Add(new AutorunItem { Kind = "service", Name = "Spooler", Command = "spoolsv.exe", Technique = "T1543.003" });
+            result.Autoruns.Add(new AutorunItem { Kind = "service", Name = "PlexUpdateService", Command = "Plex Update Service.exe", Technique = "T1543.003" });
+            result.Autoruns.Add(new AutorunItem { Kind = "task", Name = @"\Microsoft\Office\Office Automatic Updates", Command = "", Technique = "T1053.005" });
+
+            result.Router = new RouterSnapshot { Found = true, ExternalIp = "203.0.113.7" };
+            result.Router.Forwards.Add(new ForwardInfo { ExternalPort = 3074, InternalPort = 3074, Protocol = "UDP", InternalClient = "192.168.1.40", Description = "Game console" });
+            result.Router.Forwards.Add(new ForwardInfo { ExternalPort = 51413, InternalPort = 51413, Protocol = "TCP", InternalClient = "192.168.1.30", Description = "File sync" });
+            for (int port = 17759; port <= 17765; port++)
+                result.Router.Forwards.Add(new ForwardInfo { ExternalPort = port, InternalPort = 32400, Protocol = "TCP", InternalClient = "192.168.1.30", Description = "Plex Media Server", IsNew = true });
+
+            result.NewEvents.Add(new EventEntry { Ts = now.AddDays(-1).ToString("s"), Type = "summary", Severity = "info", Msg = "weekly summary sent: a quiet week" });
+            result.NewEvents.Add(new EventEntry { Ts = now.AddHours(-6).ToString("s"), Type = "update", Severity = "info", Msg = "SecHUD updated itself to version " + Updater.CurrentVersion.ToString(3) });
+            result.NewEvents.Add(new EventEntry { Ts = now.AddHours(-4).ToString("s"), Type = "approve", Severity = "info", Msg = "you approved a new device: Game console" });
+            result.NewEvents.Add(new EventEntry { Ts = now.AddHours(-1).ToString("s"), Type = "device", Severity = "info", Msg = "the front door camera came back online" });
+            result.NewEvents.Add(new EventEntry { Ts = now.AddMinutes(-20).ToString("s"), Type = "forward", Severity = "high", Msg = "Plex Media Server opened port 17765 on the router" });
+            result.NewEvents.Add(new EventEntry { Ts = now.AddMinutes(-3).ToString("s"), Type = "autorun", Severity = "high", Msg = "a new program starts with Windows: Updater", Technique = "T1547.001" });
+
+            bool notify = config.Notify;
+            config.Notify = false; // the demo raises no Windows notifications
+            Apply(result);
+            config.Notify = notify;
+            LiveStatus = "LIVE WATCH ON";
+            FooterNote = DemoNote;
+        }
+
+        /// <summary>Demo only: runs the door check on the made-up office PC, so its rows are on screen.</summary>
+        public void DemoShowDoors()
+        {
+            if (!demoMode) return;
+            DeviceViewModel device = Devices.FirstOrDefault(d => d.Name == "Office PC");
+            if (device != null) ScanDevicePorts(device);
         }
 
         /// <summary>Custom: nothing changes except that every switch becomes yours to set.</summary>

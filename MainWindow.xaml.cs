@@ -13,9 +13,16 @@ namespace SecHUD
         private System.Windows.Forms.NotifyIcon tray;
         private bool exiting;
         private bool trayHintShown;
+        private readonly bool demo;
 
-        public MainWindow()
+        public MainWindow() : this(false)
         {
+        }
+
+        /// <summary>"demo" shows made-up findings: no scanning, no tray icon, and closing the window ends the program.</summary>
+        public MainWindow(bool demo)
+        {
+            this.demo = demo;
             InitializeComponent();
             DataContext = viewModel;
             viewModel.AlertRaised += OnAlert;
@@ -29,10 +36,71 @@ namespace SecHUD
             viewModel.CopyToClipboard = CopyText;
             viewModel.PropertyChanged += OnViewModelChanged;
             RestorePlacement();
+            if (demo)
+            {
+                viewModel.LoadDemo();
+                return;
+            }
             SetupTray();
 
             // Started here, not on Loaded, so monitoring also runs when the app starts hidden in the tray.
             viewModel.Start();
+        }
+
+        /// <summary>
+        /// Demo only. Opens every area and tab once, with findings in every list, and lets the window
+        /// draw each one. A mistake in a layout shows up here as an error, not on someone's screen.
+        /// Returns what went wrong, or "" when everything opened.
+        /// </summary>
+        public string RunSelfTest()
+        {
+            if (!demo) return "the self test only runs in the demo";
+            try
+            {
+                viewModel.Ask = question => true;
+                viewModel.Confirm = question => false;
+                viewModel.ShowMessage = text => { };
+                viewModel.CopyToClipboard = text => { };
+                viewModel.PageOpener = address => { };
+
+                foreach (string place in new[] { "home", "events", "devices", "ports", "autoruns", "router", "checks", "settings" })
+                {
+                    GoTo(place);
+                    Settle();
+                }
+                NavTimeline.IsChecked = true; TabHistory.IsChecked = true; Settle();
+                NavSettings.IsChecked = true; TabIgnored.IsChecked = true; Settle();
+                TabSetup.IsChecked = true; Settle();
+                viewModel.UseCustomCommand.Execute(null); Settle();
+                viewModel.UseRecommendedCommand.Execute(null); Settle();
+
+                viewModel.DemoShowDoors();
+                GoTo("devices"); Settle();
+                GoTo("home"); Settle();
+                if (viewModel.Cards.Count == 0) return "the demo has no placards on Home";
+                foreach (CardViewModel card in viewModel.Cards)
+                {
+                    card.CopyCommand.Execute(null);
+                    card.LookupCommand.Execute(null);
+                }
+                Settle();
+                return "";
+            }
+            catch (Exception ex)
+            {
+                return ex.ToString();
+            }
+            finally
+            {
+                exiting = true; // the caller shuts the program down next, and sets the exit code itself
+            }
+        }
+
+        /// <summary>Lets the window finish measuring, binding and drawing what was just shown.</summary>
+        private void Settle()
+        {
+            UpdateLayout();
+            Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
         }
 
         // ---- window chrome ----
@@ -157,6 +225,11 @@ namespace SecHUD
         protected override void OnClosing(CancelEventArgs e)
         {
             SavePlacement();
+            if (demo && !exiting)
+            {
+                OnTrayExit(this, EventArgs.Empty); // the demo has no tray icon to come back from
+                return;
+            }
             if (!exiting)
             {
                 e.Cancel = true;

@@ -1905,6 +1905,27 @@ static partial class Tests
                 && MainViewModel.FriendlyTime("2026-12-08T15:34:00", new DateTime(2026, 12, 9, 18, 0, 0)) == "Yesterday"
                 && MainViewModel.FriendlyTime("2026-12-01T15:34:00", new DateTime(2026, 12, 9, 18, 0, 0)) == "Dec 1" && MainViewModel.FriendlyTime("", DateTime.Now) == "");
             Check("the top bar and the footer speak in sentences", vm.LiveShort == "Live watch starts after the first scan" && vm.WatchingText.StartsWith("Watching ") && vm.BuiltText.EndsWith(", built by sivadyt"));
+
+            // The demo: made-up findings for screenshots, and for the build's check that every screen opens.
+            File.Delete(Store.ConfigPath);
+            var demo = new MainViewModel();
+            demo.LoadDemo();
+            Check("the demo shows made-up findings: two placards, the red one first", demo.IsDemo && demo.Cards.Count == 2 && demo.HomeTitle == "Two things need you."
+                && demo.Cards[0].Level == "act" && demo.Cards[0].Title == "A new program now starts with Windows" && demo.Cards[0].PrimaryLabel == "Remove it"
+                && demo.Cards[1].PrimaryLabel == "Close all 7" && demo.FooterNote.StartsWith("Demo:") && demo.IsRecommended && demo.LiveShort == "Live watch on");
+            demo.ScanCommand.Execute(null);
+            demo.ApproveAllCommand.Execute(null);
+            Check("the demo never scans this PC or the network", demo.Cards.Count == 2 && !demo.IsScanning && demo.Devices.Count == 7);
+            demo.DemoShowDoors();
+            DeviceViewModel office = demo.Devices.First(d => d.Name == "Office PC");
+            Check("the demo's door check is made up too, and shows Plex reachable from the internet", office.HasDoors && office.Doors.Count == 5 && office.OpenPorts == "5 doors open, 3 worth a look."
+                && office.Doors.Any(d => d.Name == "Plex Media Server" && d.Internet && d.VerdictText == "Keep it, but home only"));
+            demo.Confirm = question => true;
+            demo.Cards[0].PrimaryCommand.Execute(null);
+            Check("removing in the demo touches nothing in Windows", demo.Cards.Count == 1 && demo.Removed.Count == 0);
+            demo.Cards[0].PrimaryCommand.Execute(null);
+            for (int i = 0; i < 100 && demo.Forwards.Count(f => f.IsNew) > 0; i++) Thread.Sleep(50);
+            Check("closing ports in the demo never reaches a router", closed.Count == 3 && demo.NoCards && demo.HomeTitle == "All clear.");
         }
         finally
         {
