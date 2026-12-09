@@ -236,7 +236,7 @@ copy is. Click the button and watch it download, close and reopen.
 `SecHUD.exe --demo` opens the window on made-up findings: fake devices, a fake startup program
 and fake router ports. Nothing is scanned, nothing real is shown, and the buttons change nothing
 on your PC or router. It keeps its files in a scratch folder and can run next to your real copy.
-Use it for screenshots. Every build also opens each screen of this demo once
+Use it for screenshots. `demo.cmd` builds and opens it in one double-click. Every build also opens each screen of this demo once
 (`--self-test=<file>`) and fails if any of them cannot be drawn.
 
 `run-tests.cmd` builds and runs the automated tests. They cover the detection rules, baselines,
