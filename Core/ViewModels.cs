@@ -1223,6 +1223,7 @@ namespace SecHUD
 
             homeStale = false;
             RebuildHome();
+            MaybeStartReview(result);
             SendAlerts(alerts);
         }
 

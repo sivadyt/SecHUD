@@ -3,6 +3,29 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 0.9.1
+
+- **Virus scans, through Microsoft Defender.** Home has Quick scan and Full scan. SecHUD starts
+  the antivirus that is built into Windows and reports what it says in a sentence. It has no
+  detection engine of its own. If another antivirus is in charge of the PC, it says so and
+  points you there.
+- **Scan this file.** A placard about a program (a new startup item, a new listening port) can
+  have Defender check that one file.
+- **Check the file online.** Opens VirusTotal for the file. Only the file's fingerprint is
+  sent, never the file.
+- **Defender's own findings are placards.** A detected threat, or live protection being
+  switched off, shows on Home with how to check that it was dealt with.
+- **A review after the first scan.** On a new install, Home shows what the first scan found
+  before it is taken as normal: the totals, and anything worth a second look, such as startup
+  items Windows cannot vouch for, Remote Desktop being on, and ports open from the internet.
+  Existing installs can open the same review from Inventory, Checks.
+- The welcome screen is rewritten in plain words.
+- Fixed: the top bar kept saying "Live watch starts after the first scan" while live watch
+  was running.
+- Fixed: the note at the bottom could run underneath the buttons next to it.
+- Each port list now says what it covers: complete for this PC, common ports only for a device
+  checked from the outside.
+
 ## 0.9.0
 
 This is the first test build on the way to 1.0. The checks underneath are the same. What

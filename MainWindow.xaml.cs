@@ -85,8 +85,18 @@ namespace SecHUD
                 {
                     card.CopyCommand.Execute(null);
                     card.LookupCommand.Execute(null);
+                    card.CheckOnlineCommand.Execute(null);
                 }
                 Settle();
+
+                // The first-run review, opened on request in the demo, then accepted.
+                viewModel.OpenReviewCommand.Execute(null);
+                Settle();
+                if (!viewModel.ShowReview || viewModel.ReviewItems.Count == 0) return "the demo's review is empty";
+                Snapshot(pictureFolder, "review", 1500);
+                viewModel.ConfirmReviewCommand.Execute(null);
+                Settle();
+                if (viewModel.ShowReview) return "the review stayed open after it was accepted";
                 return "";
             }
             catch (Exception ex)

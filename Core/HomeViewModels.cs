@@ -34,6 +34,8 @@ namespace SecHUD
             CopyCommand = new RelayCommand(o => owner.CopyCard(card));
             LookupCommand = new RelayCommand(o => owner.LookUpCard(card));
             ShowCommand = new RelayCommand(o => owner.RunCard(card, "show"));
+            ScanFileCommand = new RelayCommand(o => owner.ScanCardFile(card));
+            CheckOnlineCommand = new RelayCommand(o => owner.CheckCardFileOnline(card));
         }
 
         public AlertCard Card { get; private set; }
@@ -51,6 +53,10 @@ namespace SecHUD
         public bool HasThird { get { return Card.Third.Length > 0; } }
         public bool HasLookup { get { return Card.LookupQuery.Length > 0; } }
         public bool HasShow { get { return Card.Show.Length > 0 && Card.Primary != "show" && Card.Secondary != "show"; } }
+        /// <summary>True when the finding is about one program file, which Defender can scan and VirusTotal can look up.</summary>
+        public bool HasFile { get { return Card.FilePath.Length > 0; } }
+        public ICommand ScanFileCommand { get; private set; }
+        public ICommand CheckOnlineCommand { get; private set; }
         public ICommand PrimaryCommand { get; private set; }
         public ICommand SecondaryCommand { get; private set; }
         public ICommand ThirdCommand { get; private set; }
@@ -173,6 +179,7 @@ namespace SecHUD
             SavePhoneCommand = new RelayCommand(o => { if (SaveSettingsCore(false, true)) RefreshMode(); });
             GoCommand = new RelayCommand(o => Go(o as string));
             ApproveEverythingCommand = new RelayCommand(o => RunCard(new AlertCard { Kind = "check" }, "approve-all"));
+            InitCare();
         }
 
         private void Go(string where)
@@ -539,6 +546,7 @@ namespace SecHUD
 
             config = AppConfig.CreateNew();
             config.Welcomed = true;
+            config.Reviewed = true; // the review is opened on request in the demo, not on top of Home
             Store.Save(Store.ConfigPath, config);
             LoadSettingsForm();
             ApplyTabs();

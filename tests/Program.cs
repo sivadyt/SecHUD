@@ -78,6 +78,9 @@ static partial class Tests
             PlainLanguageCards();
             RecommendedAndCustom();
             HomeScreen();
+            DefenderScans();
+            FirstRunReview();
+            VirusScansInTheWindow();
             PlatformTests();
         }
         catch (Exception ex)
@@ -1939,6 +1942,285 @@ static partial class Tests
         {
             Upnp.Deleter = realDeleter;
             File.Delete(Store.ConfigPath);
+        }
+    }
+
+    static ToolRun Ran(int exitCode, string output)
+    {
+        return new ToolRun { Started = true, ExitCode = exitCode, Output = output, Error = "" };
+    }
+
+    static void DefenderScans()
+    {
+        Check("each kind of scan gets the right arguments", Defender.Arguments("quick", null) == "-Scan -ScanType 1" && Defender.Arguments("full", "") == "-Scan -ScanType 2"
+            && Defender.Arguments("file", "C:\\Users\\ty\\Downloads\\a b.exe") == "-Scan -ScanType 3 -File \"C:\\Users\\ty\\Downloads\\a b.exe\"" && Defender.Arguments("cancel", null) == "-Scan -Cancel");
+        Check("the newest scanner folder wins, by version and not by spelling", Defender.VersionOf("4.18.24090.11-0") > Defender.VersionOf("4.18.2401.7-0") && Defender.VersionOf("junk") == new Version(0, 0));
+
+        // What the scanner prints for a file scan.
+        const string clean = "Scan starting...\r\nScan finished.\r\nScanning C:\\Temp\\setup.exe found no threats.\r\n";
+        const string dirty = "Scan starting...\r\nScan finished.\r\nScanning C:\\Temp\\bad.exe found 1 threats.\r\n\r\n<===========================LIST OF DETECTED THREATS==========================>\r\n"
+            + "----------------------------- Threat information ------------------------------\r\nThreat                  : Virus:DOS/EICAR_Test_File\r\nResources               : 1 total\r\n    file                : C:\\Temp\\bad.exe\r\n";
+        VirusScanResult result = Defender.Read("file", "C:\\Temp\\setup.exe", Ran(0, clean));
+        Check("a clean file scan says so, and says what clean does not prove", result.Outcome == Defender.Clean && result.Summary == "Defender scanned \"setup.exe\" and found no threats." && result.Advice.Contains("not proof"));
+        result = Defender.Read("file", "C:\\Temp\\bad.exe", Ran(2, dirty));
+        Check("a threat is named, with where to check what was done about it", result.Outcome == Defender.Found && result.Threats.SequenceEqual(new[] { "Virus:DOS/EICAR_Test_File" })
+            && result.Summary == "Defender found a threat in \"bad.exe\": Virus:DOS/EICAR_Test_File." && result.Advice.Contains("Protection history"));
+        result = Defender.Read("file", "C:\\Temp\\bad.exe", Ran(0, dirty));
+        Check("a threat in the output counts even when the exit code is 0 (found and removed)", result.Outcome == Defender.Found);
+
+        // Quick and full scans print no verdict, so only the exit code speaks, and it is not over-read.
+        result = Defender.Read("quick", "", Ran(0, "Scan starting...\r\nScan finished.\r\n"));
+        Check("exit code 0 is reported as nothing left to deal with, not as nothing found", result.Outcome == Defender.Clean && result.Summary == "The quick scan finished. Defender reports nothing that still needs dealing with.");
+        result = Defender.Read("full", "", Ran(2, "Scan starting...\r\n"));
+        Check("exit code 2 is reported as needs attention, without guessing which kind", result.Outcome == Defender.Unsure && result.Summary.StartsWith("The full scan ended, and Defender says something needs attention") && result.Advice.Contains("Protection history"));
+
+        result = Defender.Read("quick", "", Ran(2, "CmdTool: Failed with hr = 0x80070005. Check C:\\Users\\ty\\AppData\\Local\\Temp\\MpCmdRun.log for more information\r\n"));
+        Check("access denied becomes a request for permission", result.Outcome == Defender.Permission);
+        result = Defender.Read("quick", "", Ran(2, "CmdTool: Failed with hr = 0x800106BA. Check the log\r\n"));
+        Check("a switched-off Defender service is reported as that", result.Outcome == Defender.Unavailable && result.Summary.Contains("switched off"));
+        result = Defender.Read("quick", "", Ran(2, "CmdTool: Failed with hr = 0x8050111C.\r\n"));
+        Check("any other error keeps its code", result.Outcome == Defender.Failed && result.Summary == "Defender could not finish the scan (error 8050111C).");
+        Check("a scanner that never started, or that the user refused, is not a scan result", Defender.Read("quick", "", null).Outcome == Defender.Failed
+            && Defender.Read("quick", "", new ToolRun { Started = false, Error = "The operation was canceled by the user." }).Summary == "The scan was not started, because Windows was not given permission."
+            && Defender.Read("full", "", new ToolRun { Started = true, TimedOut = true }).Outcome == Defender.Unsure && Defender.Read("quick", "", Ran(5, "")).Outcome == Defender.Failed);
+
+        Func<string> realFinder = Defender.ToolFinder;
+        Func<string, string, int, bool, ToolRun> realRunner = Defender.Runner;
+        Func<List<AvProduct>> realProducts = Defender.Products;
+        try
+        {
+            var calls = new List<string>();
+            Defender.ToolFinder = () => "C:\\Defender\\MpCmdRun.exe";
+            Defender.Runner = (exe, arguments, seconds, elevated) => { calls.Add(exe + " " + arguments + (elevated ? " (elevated)" : "")); return Ran(0, clean); };
+            Defender.Products = () => new List<AvProduct> { new AvProduct { Name = "Microsoft Defender Antivirus", Enabled = true, UpToDate = true } };
+            result = Defender.Scan("file", "C:\\Temp\\setup.exe", false);
+            Check("a scan runs the scanner that was found, with the file in quotes", result.Outcome == Defender.Clean && calls.SequenceEqual(new[] { "C:\\Defender\\MpCmdRun.exe -Scan -ScanType 3 -File \"C:\\Temp\\setup.exe\"" }));
+            Check("stopping a scan asks Defender to cancel", Defender.Cancel(false) && calls.Last() == "C:\\Defender\\MpCmdRun.exe -Scan -Cancel");
+
+            calls.Clear();
+            Defender.Products = () => new List<AvProduct> { new AvProduct { Name = "Windows Defender", Enabled = false }, new AvProduct { Name = "Norton 360", Enabled = true, UpToDate = true } };
+            result = Defender.Scan("quick", "", false);
+            Check("with another antivirus in charge, no scan is tried and the user is pointed to it", result.Outcome == Defender.Unavailable && calls.Count == 0
+                && result.Summary == "Norton 360 is the antivirus protecting this PC, so Windows has switched Defender's scanner off. Start the scan from Norton 360 instead.");
+            Defender.Products = () => { throw new InvalidOperationException("security center is not answering"); };
+            Check("Security Center not answering is no reason to refuse", Defender.WhyNot() == "");
+            Defender.ToolFinder = () => "";
+            Check("no scanner on the PC is said plainly", Defender.WhyNot() == "Microsoft Defender's scanner was not found on this PC.");
+        }
+        finally
+        {
+            Defender.ToolFinder = realFinder; Defender.Runner = realRunner; Defender.Products = realProducts;
+        }
+
+        // Defender's own reports as placards.
+        var facts = new CardFacts();
+        facts.OpenDetections.Add(new EventEntry { Ts = "2026-12-09T13:00:00", Severity = "high", Msg = "Defender detected malware: Trojan:Win32/Wacatac.B!ml" });
+        facts.OpenDetections.Add(new EventEntry { Ts = "2026-12-09T13:01:00", Severity = "high", Msg = "Defender real-time protection was disabled", Technique = "T1562.001" });
+        List<AlertCard> cards = Guide.BuildCards(facts);
+        Check("a Defender detection is a red placard that names the threat and sends you to check it", cards.Count == 2 && cards[0].Title == "Windows Defender found a threat" && cards[0].Level == "act"
+            && cards[0].What == "Defender detected Trojan:Win32/Wacatac.B!ml on this PC." && cards[0].Primary == "security" && cards[0].Secondary == "dismiss" && cards[0].LookupQuery == "Trojan:Win32/Wacatac.B!ml");
+        Check("protection being switched off gets its own words", cards[1].Title == "Defender's live protection was turned off" && cards[1].Primary == "security" && cards[1].SecondaryLabel == "I did this, dismiss");
+
+        // The file behind a finding, for Scan this file and Check the file online.
+        facts = new CardFacts();
+        facts.NewAutoruns.Add(new AutorunItem { Kind = "run", Name = "HKCU\\Run\\Updater", Command = "updater.exe", IsNew = true, Note = new TrustNote { Level = TrustNote.Warn, Text = "not signed", Path = "C:\\Users\\ty\\AppData\\Local\\Temp\\updater.exe" } });
+        facts.NewAutoruns.Add(new AutorunItem { Kind = "task", Name = "\\Vendor\\Task", IsNew = true, Note = new TrustNote { Level = TrustNote.Caution, Text = "runs a script", Path = "powershell" } });
+        facts.NewPorts.Add(new PortInfo { Port = 4444, Process = "nc", Path = "C:\\Temp\\nc.exe", IsNew = true });
+        facts.NewPorts.Add(new PortInfo { Port = 445, Process = "System", Path = "", IsNew = true });
+        cards = Guide.BuildCards(facts);
+        Check("a finding carries its program file only when there is a real path", cards.First(c => c.Title.StartsWith("A new program") && c.Level == "act").FilePath == "C:\\Users\\ty\\AppData\\Local\\Temp\\updater.exe"
+            && cards.First(c => c.Kind == "autorun" && c.Level == "caution").FilePath == "" && cards.First(c => c.Title.StartsWith("nc ")).FilePath == "C:\\Temp\\nc.exe"
+            && cards.First(c => c.Title.StartsWith("System ")).FilePath == "");
+        string print = new string('a', 60) + "0f9E";
+        Check("the VirusTotal link is built from a fingerprint and nothing else", Guide.VirusTotalUrl(print) == "https://www.virustotal.com/gui/file/" + print.ToLowerInvariant()
+            && Guide.VirusTotalUrl("abc") == "" && Guide.VirusTotalUrl(new string('z', 64)) == "" && Guide.VirusTotalUrl(null) == "");
+
+        // On Windows, ask the real scanner about a harmless file. It needs Defender to be present and willing.
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            string tool = Defender.FindTool();
+            string harmless = Path.Combine(Path.GetTempPath(), "sechud-test-" + Guid.NewGuid().ToString("N") + ".txt");
+            File.WriteAllText(harmless, "nothing to see here");
+            try
+            {
+                if (tool.Length == 0) Console.WriteLine("SKIP  no Defender scanner on this PC");
+                else
+                {
+                    VirusScanResult real = Defender.Read("file", harmless, Defender.RunTool(tool, Defender.Arguments("file", harmless), 300, false));
+                    Console.WriteLine("INFO  real Defender scan of a harmless file: " + real.Outcome + " | " + real.Summary);
+                    if (real.Outcome == Defender.Clean) Check("the real scanner's answer for a harmless file is read as clean", real.Summary.Contains("found no threats"));
+                    else Check("when the real scanner will not scan, that is reported and nothing is called clean", real.Outcome != Defender.Found && real.Summary.Length > 0);
+                }
+            }
+            finally
+            {
+                try { File.Delete(harmless); } catch { }
+            }
+        }
+    }
+
+    static void FirstRunReview()
+    {
+        Check("a new install has not been reviewed, and an older settings file counts as reviewed", !AppConfig.CreateNew().Reviewed && AppConfig.CreateDefault().Reviewed && Store.FromJson<AppConfig>("{\"scanSeconds\": 300}").Reviewed);
+        Check("nothing to review gives nothing", Guide.Review(null).Lines.Count == 0);
+
+        var facts = new ReviewFacts
+        {
+            Devices = new List<DeviceRecord> { new DeviceRecord { Mac = "00-1A-2B-00-00-01", Name = "Router" }, new DeviceRecord { Mac = "00-1A-2B-00-00-02", Name = "" } },
+            Ports = new List<PortInfo> { new PortInfo { Port = 135 }, new PortInfo { Port = 139 }, new PortInfo { Port = 445 }, new PortInfo { Port = 3389 }, new PortInfo { Port = 27036, Process = "steam" } },
+            Autoruns = new List<AutorunItem>
+            {
+                new AutorunItem { Kind = "run", Name = "HKCU\\Run\\OneDrive", Note = new TrustNote { Level = TrustNote.Ok, Text = "Signed by Microsoft." } },
+                new AutorunItem { Kind = "run", Name = "HKCU\\Run\\Updater", Note = new TrustNote { Level = TrustNote.Warn, Text = "not signed, and it runs from a temp folder" } },
+                new AutorunItem { Kind = "task", Name = "\\Vendor\\Helper" }
+            },
+            Router = new RouterSnapshot { Found = true },
+            PcRows = new List<CheckRow> { new CheckRow("FIREWALL", "2/3 profiles", true, false), new CheckRow("ANTIVIRUS", "Defender | on", false, true) }
+        };
+        for (int port = 17759; port <= 17765; port++) facts.Router.Forwards.Add(new ForwardInfo { ExternalPort = port, Protocol = "TCP", Description = "Plex Media Server" });
+        facts.Router.Forwards.Add(new ForwardInfo { ExternalPort = 3074, Protocol = "UDP", Description = "" });
+
+        ReviewSummary review = Guide.Review(facts);
+        Check("the review gives the totals in sentences", review.Lines.SequenceEqual(new[]
+        {
+            "2 devices on your network, 1 without a name.",
+            "3 programs and services start with Windows by themselves.",
+            "5 ports are open on this PC.",
+            "8 ports on your router are open from the internet."
+        }));
+        Check("a startup item Windows cannot vouch for is listed, a signed one is not", review.Items.Count(i => i.Show == "autoruns") == 1
+            && review.Items.Any(i => i.Text == "\"Updater\" starts with Windows. Not signed, and it runs from a temp folder."));
+        Check("doors a home PC would normally keep shut are listed once each", review.Items.Count(i => i.Show == "ports") == 2
+            && review.Items.Any(i => i.Text == "File and printer sharing is on, on this PC (port 139). Off, unless you use it.")
+            && review.Items.Any(i => i.Text == "Remote Desktop is on, on this PC (port 3389). Off, unless you use it."));
+        Check("every program with a door from the internet is listed, grouped", review.Items.Count(i => i.Show == "router") == 2
+            && review.Items.Any(i => i.Text == "Plex Media Server has 7 ports open from the internet. Keep them only if you use it away from home.")
+            && review.Items.Any(i => i.Text == "A program has port 3074 open from the internet. Keep it only if you use it away from home."));
+        Check("protection that is off is listed first to fix", review.Items.Any(i => i.Show == "checks" && i.Text.StartsWith("The Windows firewall is partly off (2/3 profiles).")) && !review.Items.Any(i => i.Text.Contains("antivirus")));
+
+        facts.Router = new RouterSnapshot { Note = "no upnp" };
+        facts.Autoruns = Enumerable.Range(0, 9).Select(i => new AutorunItem { Kind = "run", Name = "Item " + i, Note = new TrustNote { Level = TrustNote.Warn, Text = "not signed" } }).ToList();
+        review = Guide.Review(facts);
+        Check("a silent router is said, not counted as zero", review.Lines[3] == "The router did not answer, so SecHUD does not know which ports it has open.");
+        Check("a long list is cut short with a count", review.Items.Count(i => i.Show == "autoruns") == Guide.ReviewNamed + 1 && review.Items.Any(i => i.Text == "And 3 more startup items that are worth a look."));
+    }
+
+    static void VirusScansInTheWindow()
+    {
+        Func<string> realFinder = Defender.ToolFinder;
+        Func<string, string, int, bool, ToolRun> realRunner = Defender.Runner;
+        Func<List<AvProduct>> realProducts = Defender.Products;
+        string scratch = Path.Combine(Path.GetTempPath(), "sechud-virus-" + Guid.NewGuid().ToString("N") + ".bin");
+        try
+        {
+            File.Delete(Store.ConfigPath);
+            File.Delete(Store.VirusPath);
+            File.WriteAllBytes(scratch, new byte[] { 1, 2, 3 });
+            var calls = new List<string>();
+            Func<bool, ToolRun> answer = elevated => Ran(0, "Scan starting...\r\nScan finished.\r\n");
+            Defender.ToolFinder = () => "C:\\Defender\\MpCmdRun.exe";
+            Defender.Products = () => new List<AvProduct>();
+            Defender.Runner = (exe, arguments, seconds, elevated) => { calls.Add(arguments + (elevated ? " (elevated)" : "")); return answer(elevated); };
+
+            var vm = new MainViewModel();
+            var messages = new List<string>();
+            vm.ShowMessage = text => messages.Add(text);
+            Check("before any scan the virus line says what it uses", vm.CanVirusScan && !vm.VirusBusy && vm.VirusStatus.StartsWith("Uses Microsoft Defender"));
+
+            Action wait = () => { for (int i = 0; i < 200 && vm.VirusBusy; i++) Thread.Sleep(25); };
+            vm.QuickVirusScanCommand.Execute(null);
+            Check("while a scan runs the buttons are off and the line says so", vm.VirusBusy || vm.VirusStatus.StartsWith("Last scan"));
+            wait();
+            Check("a quick scan with nothing to report ends quietly", calls.SequenceEqual(new[] { "-Scan -ScanType 1" }) && !vm.VirusBusy && vm.CanVirusScan && messages.Count == 0
+                && vm.VirusStatus.StartsWith("Last scan today at ") && vm.VirusStatus.EndsWith("Defender reports nothing that still needs dealing with.") && vm.FooterNote.StartsWith("The quick scan finished."));
+            Check("the scan is in the timeline and remembered for next time", vm.Events.Any(e => e.RawMessage.StartsWith("virus scan (quick): The quick scan finished.")) && Store.Load<VirusState>(Store.VirusPath).Outcome == Defender.Clean
+                && new MainViewModel().VirusStatus.StartsWith("Last scan today at "));
+
+            // Windows asks for permission on this PC: the user is asked once, then the scan runs with Windows' own prompt.
+            calls.Clear();
+            answer = elevated => elevated ? Ran(2, "") : Ran(2, "CmdTool: Failed with hr = 0x80070005.\r\n");
+            var asked = new List<string>();
+            vm.Ask = question => { asked.Add(question); return false; };
+            vm.FullVirusScanCommand.Execute(null);
+            wait();
+            Check("saying no to the permission question starts nothing more", asked.Count == 1 && asked[0].StartsWith("Windows needs your permission to start this scan.") && calls.SequenceEqual(new[] { "-Scan -ScanType 2" })
+                && vm.VirusStatus.EndsWith("The scan was not started.") && messages.Last() == "The scan was not started.");
+            calls.Clear(); messages.Clear();
+            vm.Ask = question => true;
+            vm.FullVirusScanCommand.Execute(null);
+            wait();
+            Check("saying yes runs it again with permission, and a worrying result is shown, not buried", calls.SequenceEqual(new[] { "-Scan -ScanType 2", "-Scan -ScanType 2 (elevated)" })
+                && messages.Count == 1 && messages[0].StartsWith("The full scan ended, and Defender says something needs attention") && messages[0].Contains("Protection history")
+                && vm.Events.Any(e => e.IsHigh && e.RawMessage.StartsWith("virus scan (full):")));
+
+            // Scan this file, from a placard.
+            calls.Clear(); messages.Clear();
+            answer = elevated => Ran(0, "Scanning " + scratch + " found no threats.\r\n");
+            var card = new AlertCard { Kind = "autorun", FilePath = scratch, Title = "A new program now starts with Windows" };
+            var placard = new CardViewModel(vm, card);
+            Check("a placard about a program offers the file actions, one without a file does not", placard.HasFile && !new CardViewModel(vm, new AlertCard { Kind = "device" }).HasFile);
+            placard.ScanFileCommand.Execute(null);
+            wait();
+            Check("Scan this file scans that file and always shows the answer", calls.SequenceEqual(new[] { "-Scan -ScanType 3 -File \"" + scratch + "\"" }) && messages.Count == 1
+                && messages[0].StartsWith("Defender scanned \"" + Path.GetFileName(scratch) + "\" and found no threats.") && messages[0].Contains("not proof"));
+
+            calls.Clear(); messages.Clear();
+            new CardViewModel(vm, new AlertCard { Kind = "autorun", FilePath = scratch + ".gone" }).ScanFileCommand.Execute(null);
+            wait();
+            Check("a file that is gone is said, and no scan is tried", calls.Count == 0 && messages.Count == 1 && messages[0].StartsWith("That file is not there any more:"));
+
+            // Check the file online: the fingerprint of the bytes 1 2 3, and nothing else.
+            string opened = null;
+            vm.PageOpener = address => opened = address;
+            placard.CheckOnlineCommand.Execute(null);
+            for (int i = 0; i < 200 && opened == null; i++) Thread.Sleep(25);
+            Check("Check the file online opens VirusTotal with the file's fingerprint only", opened == "https://www.virustotal.com/gui/file/039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
+                && vm.FooterNote.StartsWith("Opened VirusTotal for this file's fingerprint. Only the fingerprint was sent"));
+
+            // Another antivirus is in charge.
+            calls.Clear(); messages.Clear();
+            Defender.Products = () => new List<AvProduct> { new AvProduct { Name = "Norton 360", Enabled = true, UpToDate = true } };
+            vm.QuickVirusScanCommand.Execute(null);
+            wait();
+            Check("with another antivirus in charge the user is told to scan there", calls.Count == 0 && messages.Count == 1 && messages[0].StartsWith("Norton 360 is the antivirus protecting this PC"));
+
+            // The first-run review: shown once after the first full scan of a new install.
+            File.Delete(Store.ConfigPath);
+            AppConfig fresh = Store.LoadConfig(); // a new install: Recommended, not yet reviewed
+            var first = new MainViewModel();
+            first.ReviewTrust = item => item.Name == "Spooler" ? new TrustNote { Level = TrustNote.Ok, Text = "Signed." } : new TrustNote { Level = TrustNote.Warn, Text = "not signed" };
+            var apply = typeof(MainViewModel).GetMethod("Apply", BindingFlags.NonPublic | BindingFlags.Instance);
+            ScanResult scan = SampleResult();
+            scan.Config = fresh;
+            foreach (AutorunItem item in scan.Autoruns) item.Note = null;
+            Check("no review before the first scan", !first.ShowReview);
+            apply.Invoke(first, new object[] { scan });
+            for (int i = 0; i < 200 && first.ReviewNote.StartsWith("Looking"); i++) Thread.Sleep(25);
+            Check("after the first scan of a new install the review opens with the totals", first.ShowReview && first.ReviewLines.Count == 4 && first.ReviewLines[0].StartsWith("3 devices on your network"));
+            Check("startup items are looked over in the background and the doubtful ones listed", first.ReviewNote == "Worth a look before you accept:" && first.ReviewItems.Count(i => i.Text.EndsWith("starts with Windows. Not signed.")) == 1);
+            string went = null;
+            first.Navigate = where => went = where;
+            first.ReviewItems.First(i => i.Text.Contains("starts with Windows")).ShowCommand.Execute(null);
+            Check("Show me opens the list the line is about", went == "autoruns");
+            first.ConfirmReviewCommand.Execute(null);
+            Check("accepting closes the review and is remembered", !first.ShowReview && Store.LoadConfig().Reviewed && first.FooterNote.StartsWith("Accepted."));
+            scan.Config = Store.LoadConfig();
+            apply.Invoke(first, new object[] { scan });
+            Check("the review does not come back on the next scan", !first.ShowReview);
+            first.OpenReviewCommand.Execute(null);
+            Check("it can be opened again on request, and goes to Home", first.ShowReview && went == "home");
+
+            var upgraded = new MainViewModel();
+            ScanResult later = SampleResult(); // an older settings file: Reviewed is true
+            apply.Invoke(upgraded, new object[] { later });
+            Check("an existing install is not asked to review", !upgraded.ShowReview);
+        }
+        finally
+        {
+            Defender.ToolFinder = realFinder; Defender.Runner = realRunner; Defender.Products = realProducts;
+            try { File.Delete(scratch); } catch { }
+            File.Delete(Store.ConfigPath);
+            File.Delete(Store.VirusPath);
         }
     }
 

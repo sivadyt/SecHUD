@@ -286,6 +286,28 @@ The explanations come from a list built into SecHUD. A port that is not on the l
 unknown, never guessed at. The router only reports forwards that programs asked for, so a port
 you forwarded by hand in the router's own settings is not seen.
 
+### Virus scans
+
+SecHUD does not have a virus detection engine. It uses Microsoft Defender, the antivirus that is
+part of Windows: **Quick scan** and **Full scan** on Home start Defender's own scanner
+(`MpCmdRun.exe`) and report the result in a sentence. On a placard about a program, **Scan this
+file** has Defender check that one file, and **Check the file online** opens VirusTotal for the
+file's SHA-256 fingerprint. The file itself is never sent anywhere.
+
+Defender's scanner only reports "nothing left to deal with" or "something needs attention", so
+SecHUD never claims more than that. A clean result means the file matches nothing Defender
+knows about. It is not proof that a brand new program is safe. On some PCs Windows asks for
+permission before a scan can start. SecHUD tells you first, then Windows shows its own prompt.
+If another antivirus is protecting the PC, Windows switches Defender off, and SecHUD points you
+to that program.
+
+### The first scan
+
+Whatever the first scan finds becomes "normal", and stays that way across restarts and updates.
+It is kept in the data folder and only changes when you approve or remove something. On a new
+install, Home shows a review of that first scan before you accept it. The same review can be
+opened later from Inventory, Checks.
+
 ### Recommended or Custom
 
 Recommended turns every kind of watching on, holds small phone alerts overnight and starts

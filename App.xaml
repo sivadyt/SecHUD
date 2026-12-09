@@ -537,6 +537,9 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Frame" Property="Background" Value="{StaticResource RowHoverBrush}"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Frame" Property="Opacity" Value="0.4"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

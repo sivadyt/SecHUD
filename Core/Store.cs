@@ -49,6 +49,7 @@ namespace SecHUD
         public static string RemovedPath { get { return Path.Combine(QuarantineDir, "removed.json"); } }
         public static string WindowPath { get { return Path.Combine(Dir, "window.json"); } }
         public static string SummaryPath { get { return Path.Combine(Dir, "summary.json"); } }
+        public static string VirusPath { get { return Path.Combine(Dir, "virus-scan.json"); } }
 
         public static void EnsureDir()
         {

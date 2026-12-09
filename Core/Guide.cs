@@ -222,7 +222,7 @@ namespace SecHUD
         {
             Keys = new List<string>();
             Place = "pc"; Level = "caution";
-            Title = What = Why = Do = Detail = When = LookupQuery = Show = "";
+            Title = What = Why = Do = Detail = When = LookupQuery = Show = FilePath = "";
             Primary = Secondary = Third = PrimaryLabel = SecondaryLabel = ThirdLabel = "";
         }
 
@@ -241,6 +241,8 @@ namespace SecHUD
         public string When { get; set; }
         /// <summary>What to search the web for. Never holds a user name, an address or a device ID.</summary>
         public string LookupQuery { get; set; }
+        /// <summary>The program file behind this finding, when there is one. Scan this file and Check the file online use it.</summary>
+        public string FilePath { get; set; }
         /// <summary>Which list More details opens: devices, ports, autoruns, router, events or checks.</summary>
         public string Show { get; set; }
         /// <summary>Action ids: approve, remove, close, ignore, dismiss, show, security, approve-all.</summary>
@@ -287,6 +289,37 @@ namespace SecHUD
         public bool Elevated { get; set; }
         /// <summary>Looks up who made a device from its MAC address. Optional.</summary>
         public Func<string, string> Maker { get; set; }
+    }
+
+    /// <summary>What the first-run review is built from: the whole of the first scan, not only what is new.</summary>
+    public class ReviewFacts
+    {
+        public List<DeviceRecord> Devices { get; set; }
+        public List<PortInfo> Ports { get; set; }
+        public List<AutorunItem> Autoruns { get; set; }
+        public RouterSnapshot Router { get; set; }
+        public List<CheckRow> PcRows { get; set; }
+    }
+
+    public class ReviewItem
+    {
+        public string Text { get; set; }
+        /// <summary>Which list "Show me" opens.</summary>
+        public string Show { get; set; }
+    }
+
+    public class ReviewSummary
+    {
+        public ReviewSummary()
+        {
+            Lines = new List<string>();
+            Items = new List<ReviewItem>();
+        }
+
+        /// <summary>The totals, one sentence each.</summary>
+        public List<string> Lines { get; private set; }
+        /// <summary>What is worth a look before it is accepted as normal.</summary>
+        public List<ReviewItem> Items { get; private set; }
     }
 
     public class StationInfo
@@ -374,6 +407,7 @@ namespace SecHUD
                         : "Programs that start by themselves keep running after every restart. That is normal for software you installed, and it is also how unwanted programs stay on a PC.",
                     Detail = string.IsNullOrEmpty(a.Command) ? (a.Name ?? "") : a.Name + ": " + a.Command,
                     LookupQuery = LookupName(a) + " startup",
+                    FilePath = RealPath(a.Note == null ? "" : a.Note.Path),
                     Keys = new List<string> { a.Key }
                 };
                 if (level == "ok")
@@ -424,6 +458,7 @@ namespace SecHUD
                         + (canIgnore ? " If it opens different ports every time, ignore the program so it stops asking." : "")
                         + " If you do not know it, look it up.",
                     Detail = first.Path ?? "",
+                    FilePath = RealPath(first.Path),
                     LookupQuery = FileName(string.IsNullOrEmpty(first.Path) ? program : first.Path) + " port " + numbers[0],
                     Primary = "approve", PrimaryLabel = "It's mine, approve",
                     Secondary = canIgnore ? "ignore" : "", SecondaryLabel = canIgnore ? "Always ignore this program" : "",
@@ -530,6 +565,8 @@ namespace SecHUD
 
             foreach (EventEntry e in detections)
             {
+                AlertCard special = DefenderCard(e);
+                if (special != null) { cards.Add(special); continue; }
                 cards.Add(new AlertCard
                 {
                     Kind = "detection", Place = "pc", Show = "events",
@@ -545,6 +582,47 @@ namespace SecHUD
                     Keys = new List<string> { DetectionKey(e) }
                 });
             }
+        }
+
+        private const string DefenderFound = "Defender detected malware:";
+        private const string DefenderOff = "Defender real-time protection was disabled";
+
+        /// <summary>Defender's own reports get their own words: what it found, and how to check it was dealt with.</summary>
+        private static AlertCard DefenderCard(EventEntry e)
+        {
+            string message = (e.Msg ?? "").Trim();
+            if (message.StartsWith(DefenderFound, StringComparison.OrdinalIgnoreCase))
+            {
+                string threat = message.Substring(DefenderFound.Length).Trim();
+                return new AlertCard
+                {
+                    Kind = "detection", Place = "pc", Level = "act", Show = "events", When = e.Ts ?? "",
+                    Title = "Windows Defender found a threat",
+                    What = threat.Length > 0 ? "Defender detected " + threat + " on this PC." : "Defender detected a threat on this PC.",
+                    Why = "Defender normally blocks or quarantines what it finds straight away. It is still worth a minute to make sure it did.",
+                    Do = "Open Windows Security, then Protection history. The item should say Quarantined or Removed. If it says action needed, choose Remove.",
+                    LookupQuery = threat,
+                    Primary = "security", PrimaryLabel = "Open Windows Security",
+                    Secondary = "dismiss", SecondaryLabel = "I've checked, dismiss",
+                    Keys = new List<string> { DetectionKey(e) }
+                };
+            }
+            if (message.StartsWith(DefenderOff, StringComparison.OrdinalIgnoreCase))
+            {
+                return new AlertCard
+                {
+                    Kind = "detection", Place = "pc", Level = "act", Show = "events", When = e.Ts ?? "",
+                    Title = "Defender's live protection was turned off",
+                    What = "Real-time protection, the part of Defender that checks files as they are opened, was switched off.",
+                    Why = "Installing another antivirus does this on purpose. So does malware, as its first step.",
+                    Do = "If you did not just install another antivirus or switch it off yourself, open Windows Security and turn real-time protection back on.",
+                    LookupQuery = "",
+                    Primary = "security", PrimaryLabel = "Open Windows Security",
+                    Secondary = "dismiss", SecondaryLabel = "I did this, dismiss",
+                    Keys = new List<string> { DetectionKey(e) }
+                };
+            }
+            return null;
         }
 
         public static string DetectionKey(EventEntry e)
@@ -748,6 +826,95 @@ namespace SecHUD
             query = (query ?? "").Trim();
             if (query.Length == 0) return "";
             return "https://www.google.com/search?q=" + Uri.EscapeDataString(query);
+        }
+
+        /// <summary>
+        /// VirusTotal's page for a file, found by the file's SHA-256 fingerprint. Opening it sends the
+        /// fingerprint only. The file itself never leaves the PC.
+        /// </summary>
+        public static string VirusTotalUrl(string sha256)
+        {
+            sha256 = (sha256 ?? "").Trim().ToLowerInvariant();
+            if (sha256.Length != 64 || !sha256.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return "";
+            return "https://www.virustotal.com/gui/file/" + sha256;
+        }
+
+        /// <summary>A full path on a drive or a share, or "" for anything else (a bare name, a registry key).</summary>
+        private static string RealPath(string path)
+        {
+            path = (path ?? "").Trim().Trim('"');
+            bool drive = path.Length > 3 && char.IsLetter(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/');
+            return drive || path.StartsWith("\\\\", StringComparison.Ordinal) ? path : "";
+        }
+
+        // ---- the first-run review: what the first scan found, before it is accepted as normal ----
+
+        /// <summary>How many of one kind are listed by name in the review before the rest are summed up.</summary>
+        public const int ReviewNamed = 6;
+
+        public static ReviewSummary Review(ReviewFacts facts)
+        {
+            var summary = new ReviewSummary();
+            if (facts == null) return summary;
+            List<DeviceRecord> devices = (facts.Devices ?? new List<DeviceRecord>()).Where(d => d != null).ToList();
+            List<PortInfo> ports = (facts.Ports ?? new List<PortInfo>()).Where(p => p != null).ToList();
+            List<AutorunItem> autoruns = (facts.Autoruns ?? new List<AutorunItem>()).Where(a => a != null).ToList();
+            RouterSnapshot router = facts.Router;
+
+            int unnamed = devices.Count(d => string.IsNullOrWhiteSpace(d.Name));
+            summary.Lines.Add(Count(devices.Count, "device", "devices") + " on your network" + (unnamed > 0 ? ", " + unnamed + " without a name." : "."));
+            summary.Lines.Add(Count(autoruns.Count, "program or service starts", "programs and services start") + " with Windows by " + (autoruns.Count == 1 ? "itself." : "themselves."));
+            summary.Lines.Add(Count(ports.Count, "port is", "ports are") + " open on this PC.");
+            if (router == null || !router.Found) summary.Lines.Add("The router did not answer, so SecHUD does not know which ports it has open.");
+            else summary.Lines.Add(Count(router.Forwards.Count, "port on your router is", "ports on your router are") + " open from the internet.");
+
+            // Startup items that Windows cannot vouch for.
+            List<AutorunItem> doubtful = autoruns.Where(a => a.Note != null && a.Note.Level == TrustNote.Warn).ToList();
+            foreach (AutorunItem a in doubtful.Take(ReviewNamed))
+                summary.Items.Add(new ReviewItem { Show = "autoruns", Text = "\"" + ShortName(a.Name) + "\" starts with Windows. " + Sentence((a.Note.Text ?? "").Trim()) });
+            if (doubtful.Count > ReviewNamed)
+                summary.Items.Add(new ReviewItem { Show = "autoruns", Text = "And " + (doubtful.Count - ReviewNamed) + " more startup items that are worth a look." });
+
+            // Doors on this PC that a home user would normally keep shut.
+            var seen = new HashSet<DoorInfo>();
+            foreach (PortInfo p in ports.OrderBy(p => p.Port))
+            {
+                DoorInfo door = Doors.Lookup(p.Port);
+                if (door == null || door.Verdict == Doors.Leave || !seen.Add(door)) continue;
+                summary.Items.Add(new ReviewItem { Show = "ports", Text = door.Name + " is on, on this PC (port " + p.Port + "). " + Doors.VerdictText(door.Verdict, false) + "." });
+            }
+
+            // Every door from the internet is worth knowing about.
+            if (router != null && router.Found)
+            {
+                var groups = router.Forwards.Where(f => f != null)
+                    .GroupBy(f => string.IsNullOrWhiteSpace(f.Description) ? "A program" : f.Description.Trim(), StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (var group in groups.Take(ReviewNamed))
+                {
+                    List<int> numbers = group.Select(f => f.ExternalPort).Distinct().OrderBy(n => n).ToList();
+                    summary.Items.Add(new ReviewItem
+                    {
+                        Show = "router",
+                        Text = group.Key + (numbers.Count == 1 ? " has port " + numbers[0] : " has " + numbers.Count + " ports") + " open from the internet. Keep "
+                            + (numbers.Count == 1 ? "it" : "them") + " only if you use it away from home."
+                    });
+                }
+                if (groups.Count > ReviewNamed)
+                    summary.Items.Add(new ReviewItem { Show = "router", Text = "And " + (groups.Count - ReviewNamed) + " more programs with ports open from the internet." });
+            }
+
+            foreach (CheckRow row in (facts.PcRows ?? new List<CheckRow>()).Where(r => r != null && r.IsAlert))
+            {
+                string label = (row.Label ?? "").ToUpperInvariant();
+                if (label == "ANTIVIRUS") summary.Items.Add(new ReviewItem { Show = "checks", Text = "No antivirus is protecting this PC (" + row.Value + "). Turn it on in Windows Security first." });
+                else if (label == "FIREWALL") summary.Items.Add(new ReviewItem { Show = "checks", Text = "The Windows firewall is partly off (" + row.Value + "). Turn it on in Windows Security first." });
+            }
+            return summary;
+        }
+
+        private static string Count(int n, string one, string many)
+        {
+            return n + " " + (n == 1 ? one : many);
         }
 
         // ---- words ----

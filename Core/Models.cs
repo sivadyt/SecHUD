@@ -78,6 +78,12 @@ namespace SecHUD
         /// </summary>
         [DataMember(Name = "mode", Order = 33)] public string Mode { get; set; }
 
+        /// <summary>
+        /// False on a new install until the user has looked over what the first scan found and accepted
+        /// it as normal. True for a settings file from before 0.9.1, whose baseline is long established.
+        /// </summary>
+        [DataMember(Name = "reviewed", Order = 34)] public bool Reviewed { get; set; }
+
         /// <summary>False until the first-run welcome has been answered.</summary>
         [DataMember(Name = "welcomed", Order = 27)] public bool Welcomed { get; set; }
 
@@ -133,6 +139,7 @@ namespace SecHUD
             TrustedPrograms = new List<string>();
             IgnoredForwards = new List<ForwardRule>();
             Mode = "";
+            Reviewed = true;
         }
 
         public const string ModeRecommended = "recommended";
@@ -194,6 +201,7 @@ namespace SecHUD
             var config = new AppConfig();
             config.ApplyRecommended();
             config.Mode = ModeRecommended;
+            config.Reviewed = false;
             return config;
         }
 

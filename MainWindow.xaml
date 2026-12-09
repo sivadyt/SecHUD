@@ -90,6 +90,39 @@
                     <TextBlock Text="{Binding HomeTitle}" Style="{StaticResource Headline}"/>
                     <TextBlock Text="{Binding HomeSub}" Style="{StaticResource LeadText}" Margin="0,4,0,0" MaxWidth="760" HorizontalAlignment="Left"/>
 
+                    <!-- First run: what the first scan found, shown once before it is taken as normal -->
+                    <Border Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource CyanBrush}" BorderThickness="2" Padding="24,18,24,20" Margin="0,22,0,0"
+                            Visibility="{Binding ShowReview, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="This is what SecHUD will treat as normal." Style="{StaticResource SectionHead}" FontSize="26" TextWrapping="Wrap"/>
+                            <TextBlock Style="{StaticResource SoftText}" FontSize="15" Margin="0,4,0,10"
+                                       Text="It comes from the first scan. From now on you only hear about what is new, so anything already here will not be flagged later. Look it over once."/>
+                            <ItemsControl ItemsSource="{Binding ReviewLines}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Style="{StaticResource BodyText}" Margin="0,1,0,1"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="{Binding ReviewNote}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,2"/>
+                            <ItemsControl ItemsSource="{Binding ReviewItems}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,6,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Text}" Style="{StaticResource BodyText}" Margin="0,0,18,0" VerticalAlignment="Center"/>
+                                                <Button Grid.Column="1" Style="{StaticResource TextLinkButton}" Content="Show me" Command="{Binding ShowCommand}"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Style="{StaticResource PlateButton}" Background="{StaticResource PlateCyanBrush}" Content="Looks right, accept it" Command="{Binding ConfirmReviewCommand}"
+                                    HorizontalAlignment="Left" Margin="0,14,0,0" ToolTip="Nothing is changed on this PC. SecHUD just stops showing this list."/>
+                        </StackPanel>
+                    </Border>
+
                     <!-- The way in: internet, router, your network, this PC. A flagged stop drops a line to the placards. -->
                     <Grid Margin="0,24,0,0">
                         <Rectangle Height="2" Fill="{StaticResource WireBrush}" VerticalAlignment="Bottom" Margin="0,0,0,34"/>
@@ -159,6 +192,12 @@
                                                         <Button Style="{StaticResource TextLinkButton}" Content="Look it up online" Command="{Binding LookupCommand}" Margin="0,0,22,0"
                                                                 ToolTip="Opens a web search for the program or feature name only."
                                                                 Visibility="{Binding HasLookup, Converter={StaticResource BoolToVis}}"/>
+                                                        <Button Style="{StaticResource TextLinkButton}" Content="Scan this file" Command="{Binding ScanFileCommand}" Margin="0,0,22,0"
+                                                                ToolTip="Has Microsoft Defender, the antivirus built into Windows, check this one program file."
+                                                                Visibility="{Binding HasFile, Converter={StaticResource BoolToVis}}"/>
+                                                        <Button Style="{StaticResource TextLinkButton}" Content="Check the file online" Command="{Binding CheckOnlineCommand}" Margin="0,0,22,0"
+                                                                ToolTip="Opens VirusTotal for this file. Only the file's fingerprint is sent, never the file."
+                                                                Visibility="{Binding HasFile, Converter={StaticResource BoolToVis}}"/>
                                                         <Button Style="{StaticResource TextLinkButton}" Content="More details" Command="{Binding ShowCommand}"
                                                                 Visibility="{Binding HasShow, Converter={StaticResource BoolToVis}}"/>
                                                     </WrapPanel>
@@ -185,6 +224,25 @@
                     <Button Style="{StaticResource TextLinkButton}" Content="Approve everything that is flagged" Command="{Binding ApproveEverythingCommand}" HorizontalAlignment="Left"
                             ToolTip="Accepts every flagged item as normal in one go. You are asked first."
                             Visibility="{Binding HasCards, Converter={StaticResource BoolToVis}}"/>
+
+                    <!-- Virus scan: SecHUD starts Microsoft Defender's scanner and reports what it says -->
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                <TextBlock Text="Virus scan" Style="{StaticResource SectionHead}"/>
+                                <TextBlock Text="{Binding VirusStatus}" Style="{StaticResource SoftText}" FontSize="15" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource TextLinkButton}" Content="Stop the scan" Command="{Binding StopVirusScanCommand}" Margin="0,0,16,0"
+                                        Visibility="{Binding VirusBusy, Converter={StaticResource BoolToVis}}"/>
+                                <Button Style="{StaticResource OutlineButton}" Content="Quick scan" Command="{Binding QuickVirusScanCommand}" IsEnabled="{Binding CanVirusScan}" Margin="0,0,10,0"
+                                        ToolTip="Checks the places where viruses usually hide. A few minutes."/>
+                                <Button Style="{StaticResource OutlineButton}" Content="Full scan" Command="{Binding FullVirusScanCommand}" IsEnabled="{Binding CanVirusScan}"
+                                        ToolTip="Checks every file on this PC. An hour or more."/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
 
                     <!-- A short look back. The full list is in Timeline. -->
                     <StackPanel Margin="0,20,0,0" Visibility="{Binding HasRecent, Converter={StaticResource BoolToVis}}">
@@ -652,7 +710,9 @@
                                   Visibility="{Binding IsChecked, ElementName=TabChecks, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
                             <TextBlock Text="{Binding LastScan}" Style="{StaticResource HeaderText}"/>
-                            <TextBlock Text="{Binding Ticker}" Style="{StaticResource TickerText}" Margin="0,2,0,14"/>
+                            <TextBlock Text="{Binding Ticker}" Style="{StaticResource TickerText}" Margin="0,2,0,6"/>
+                            <Button Style="{StaticResource TextLinkButton}" Content="Review what SecHUD treats as normal" Command="{Binding OpenReviewCommand}" HorizontalAlignment="Left" Margin="0,0,0,12"
+                                    ToolTip="Shows the totals from the last scan and anything in them that is worth a second look."/>
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="460"/><ColumnDefinition Width="40"/><ColumnDefinition Width="*" MaxWidth="460"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
@@ -949,24 +1009,24 @@
                   Visibility="{Binding ShowWelcome, Converter={StaticResource BoolToVis}}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel MaxWidth="680" Margin="30,34,30,30" HorizontalAlignment="Center">
-                        <TextBlock Text="WELCOME TO SECHUD" Foreground="{StaticResource AccentBrush}" FontSize="26" FontWeight="Bold"/>
-                        <TextBlock Style="{StaticResource FormLabel}" TextWrapping="Wrap" Margin="0,8,0,18"
-                                   Text="SecHUD watches this PC and your home network and tells you when something changes. Three things to know before it starts:"/>
+                        <TextBlock Text="Welcome to SecHUD." Style="{StaticResource Headline}"/>
+                        <TextBlock Style="{StaticResource LeadText}" Margin="0,6,0,20"
+                                   Text="It watches this PC and your home network, and tells you in plain words when something changes. Three things to know before it starts."/>
 
-                        <TextBlock Text="1  THE FIRST SCAN IS YOUR BASELINE" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock Style="{StaticResource HintText}" FontSize="13" Margin="0,0,0,14"
-                                   Text="Whatever it finds on the first scan is treated as normal: the devices on your network, the programs that start with Windows, the open ports, the user accounts. Start it when only your own devices are connected."/>
+                        <TextBlock Text="The first scan becomes your normal" Style="{StaticResource SectionHead}"/>
+                        <TextBlock Style="{StaticResource BodyText}" Margin="0,2,0,14"
+                                   Text="Whatever it finds first is treated as normal: the devices on your network, the programs that start with Windows, the open ports, the user accounts. Start it when only your own devices are connected. When the scan is done, SecHUD shows you what it found so you can look it over."/>
 
-                        <TextBlock Text="2  AFTER THAT, ANYTHING NEW IS FLAGGED" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock Style="{StaticResource HintText}" FontSize="13" Margin="0,0,0,14"
-                                   Text="A new device, startup program, account or port shows up marked NEW and the status turns to ELEVATED. If it is yours, press Approve. If it is not, that is the thing to look into. Changes on this PC are caught within seconds, new devices on the next scan."/>
+                        <TextBlock Text="After that, you hear about what is new" Style="{StaticResource SectionHead}"/>
+                        <TextBlock Style="{StaticResource BodyText}" Margin="0,2,0,14"
+                                   Text="A new device, startup program, account or open port appears on Home with what happened, why it matters and what to do. If it is yours, approve it. Changes on this PC show up within seconds, new devices on the next scan."/>
 
-                        <TextBlock Text="3  YOUR DATA STAYS ON THIS PC" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock Style="{StaticResource HintText}" FontSize="13" Margin="0,0,0,18"
-                                   Text="Everything is kept in a folder on this PC. The only things that go out are the Discord alerts you set up yourself and a once-a-day check for a new version."/>
+                        <TextBlock Text="Your data stays on this PC" Style="{StaticResource SectionHead}"/>
+                        <TextBlock Style="{StaticResource BodyText}" Margin="0,2,0,18"
+                                   Text="Everything is kept in a folder on this PC. The only things that go out are the phone alerts you set up yourself and a once-a-day check for a new version."/>
 
-                        <Rectangle Height="1" Fill="{StaticResource AccentDimBrush}" Margin="0,0,0,16"/>
-                        <TextBlock Text="OPTIONAL, AND YOU CAN CHANGE ALL OF IT LATER IN SETTINGS" Style="{StaticResource SectionTitle}"/>
+                        <Rectangle Height="1" Fill="{StaticResource LineBrush}" Margin="0,0,0,16"/>
+                        <TextBlock Text="Optional, and you can change all of it later in Settings" Style="{StaticResource SectionHead}" FontSize="18" Margin="0,0,0,8"/>
                         <Grid Margin="0,0,0,2">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="My Wi-Fi name" Style="{StaticResource FormLabel}"/>
@@ -982,7 +1042,7 @@
                         <CheckBox Style="{StaticResource HudCheck}" IsChecked="{Binding SetStartWithWindows}" Content="Start with Windows, hidden in the tray"/>
 
                         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                            <Button Style="{StaticResource HudButton}" Content="START WATCHING" Command="{Binding FinishWelcomeCommand}" MinWidth="170"/>
+                            <Button Style="{StaticResource PlateButton}" Background="{StaticResource PlateCyanBrush}" Content="Start watching" Command="{Binding FinishWelcomeCommand}" MinWidth="170"/>
                             <TextBlock Text="{Binding WelcomeStatus}" Style="{StaticResource StatusLine}" Foreground="{StaticResource HazardBrush}" VerticalAlignment="Center" Margin="16,0,0,0"/>
                         </StackPanel>
                     </StackPanel>
