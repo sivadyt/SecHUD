@@ -148,7 +148,8 @@ namespace SecHUD
             get
             {
                 string status = LiveStatus ?? "";
-                if (status == "LIVE WATCH ON") return "Live watch on";
+                // After each live check the status gains a tail ("LIVE WATCH ON | CHECKED 13:50:12 (PORTS)"), so match the start.
+                if (status.StartsWith("LIVE WATCH ON", StringComparison.Ordinal)) return "Live watch on";
                 if (status.StartsWith("LIVE WATCH IS OFF", StringComparison.Ordinal)) return "Live watch off";
                 if (status.StartsWith("LIVE WATCH COULD NOT", StringComparison.Ordinal)) return "Live watch could not start";
                 return "Live watch starts after the first scan";

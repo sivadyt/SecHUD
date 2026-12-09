@@ -1906,6 +1906,13 @@ static partial class Tests
                 && MainViewModel.FriendlyTime("2026-12-08T15:34:00", new DateTime(2026, 12, 9, 18, 0, 0)) == "Yesterday"
                 && MainViewModel.FriendlyTime("2026-12-01T15:34:00", new DateTime(2026, 12, 9, 18, 0, 0)) == "Dec 1" && MainViewModel.FriendlyTime("", DateTime.Now) == "");
             Check("the top bar and the footer speak in sentences", vm.LiveShort == "Live watch starts after the first scan" && vm.WatchingText.StartsWith("Watching ") && vm.BuiltText.EndsWith(", built by sivadyt"));
+            var liveStatus = typeof(MainViewModel).GetProperty("LiveStatus");
+            Func<string, string> shortFor = status => { liveStatus.SetValue(vm, status, null); return vm.LiveShort; };
+            Check("the top bar reads the live watch state right, also after a live check has run", shortFor("LIVE WATCH ON") == "Live watch on"
+                && shortFor("LIVE WATCH ON | CHECKED 13:50:12 (PORTS)") == "Live watch on"
+                && shortFor("LIVE WATCH IS OFF. CHANGES ARE FOUND ON THE NEXT SCAN.") == "Live watch off"
+                && shortFor("LIVE WATCH COULD NOT START. CHANGES ARE FOUND ON THE NEXT SCAN.") == "Live watch could not start"
+                && shortFor("LIVE WATCH STARTS AFTER THE FIRST SCAN") == "Live watch starts after the first scan");
 
             // The demo: made-up findings for screenshots, and for the build's check that every screen opens.
             File.Delete(Store.ConfigPath);
