@@ -112,6 +112,10 @@
                         </ItemsControl>
                     </Grid>
 
+                    <!-- The flagged stops drop onto this rail, and the placards hang under it, most urgent first -->
+                    <Rectangle Height="2" Fill="{StaticResource WireBrush}" Margin="0,0,0,16"
+                               Visibility="{Binding HasCards, Converter={StaticResource BoolToVis}}"/>
+
                     <!-- One placard per thing that needs you: what happened, why it matters, what to do -->
                     <ItemsControl ItemsSource="{Binding Cards}" Focusable="False" Margin="0,0,-20,0"
                                   Visibility="{Binding HasCards, Converter={StaticResource BoolToVis}}">

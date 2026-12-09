@@ -2072,7 +2072,7 @@ namespace SecHUD
                 device.OpenPorts = Doors.Summary(doors);
                 AddEvents(new List<EventEntry>
                 {
-                    new EventEntry { Ts = DateTime.Now.ToString("s"), Type = "port-scan", Severity = "info", Msg = "port check of " + ip + ": " + summary }
+                    new EventEntry { Ts = DateTime.Now.ToString("s"), Type = "port-scan", Severity = "info", Msg = "door check of " + ip + ": " + Doors.Summary(doors) + " (" + summary + ")" }
                 });
             }
             catch (Exception ex)

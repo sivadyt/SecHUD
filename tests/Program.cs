@@ -1644,6 +1644,7 @@ static partial class Tests
         rows = Doors.Describe(hits, "192.168.1.30", router);
         Check("Remote Desktop open to the internet is the first row, and red", rows[0].Name == "Remote Desktop" && rows[0].Verdict == Doors.Off && rows[0].VerdictText == "Close it to the internet");
         Check("a forward to another device does not count", !Doors.Describe(hits, "192.168.1.99", router).First(r => r.Name == "Remote Desktop").Internet);
+        Check("among the doors to think about, one the internet can reach comes first", Doors.Describe(hits, "192.168.1.99", router).Select(r => r.Name).Take(3).SequenceEqual(new[] { "Plex Media Server", "File and printer sharing", "Remote Desktop" }));
 
         rows = Doors.Describe(hits, "192.168.1.30", new RouterSnapshot { Note = "no upnp" });
         Check("when the router did not answer, it says it could not ask", rows.All(r => r.Reach.StartsWith("SecHUD could not ask your router")));

@@ -193,7 +193,8 @@ namespace SecHUD
                 });
             }
 
-            Func<DoorRow, int> rank = r => r.Verdict == Off ? 0 : (r.Verdict == Optional ? 1 : 2);
+            // Most worth a look first: turn off, then anything the internet can reach, then "off unless you use it".
+            Func<DoorRow, int> rank = r => r.Verdict == Off ? 0 : (r.Verdict == Optional ? (r.Internet ? 1 : 2) : 3);
             return rows.OrderBy(rank).ThenBy(r => r.Ports.Min()).ToList();
         }
 
