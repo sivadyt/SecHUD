@@ -868,8 +868,9 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="280"/></Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="{Binding ProgramsTitle}" Style="{StaticResource SectionHead}" VerticalAlignment="Center"/>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
-                            <RadioButton GroupName="ProgramSort" IsChecked="True" Style="{StaticResource TabButton}" Content="NEWEST FIRST" Command="{Binding SortNewestCommand}" ToolTip="What was installed most recently is at the top"/>
-                            <RadioButton GroupName="ProgramSort" Style="{StaticResource TabButton}" Content="BIGGEST FIRST" Command="{Binding SortBiggestCommand}" ToolTip="What takes the most room is at the top"/>
+                            <RadioButton GroupName="ProgramSort" IsChecked="{Binding NewestFirst}" Style="{StaticResource TabButton}" Content="NEWEST FIRST" ToolTip="What was installed most recently is at the top"/>
+                            <RadioButton GroupName="ProgramSort" IsChecked="{Binding BiggestFirst}" Style="{StaticResource TabButton}" Content="BIGGEST FIRST" ToolTip="What takes the most room is at the top"/>
+                            <TextBlock Text="Find a program" Style="{StaticResource SoftText}" FontSize="15" VerticalAlignment="Center" Margin="22,0,0,0"/>
                         </StackPanel>
                         <TextBox Grid.Column="3" Style="{StaticResource InputBox}" Text="{Binding ProgramFilter, UpdateSourceTrigger=PropertyChanged}" ToolTip="Type part of a program's name or its maker"/>
                     </Grid>

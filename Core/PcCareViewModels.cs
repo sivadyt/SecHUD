@@ -73,7 +73,18 @@ namespace SecHUD
         public string ProgramsTitle { get { return programsTitle; } private set { Set(ref programsTitle, value); } }
         /// <summary>How much room the programs take together, and whether sizes are still being measured.</summary>
         public string ProgramsNote { get { return programsNote; } private set { Set(ref programsNote, value); } }
-        public bool BiggestFirst { get { return programOrder == "biggest"; } }
+        /// <summary>The two sort buttons. Each one is true while its order is showing, and choosing one switches to it.</summary>
+        public bool BiggestFirst { get { return programOrder == "biggest"; } set { if (value) SetProgramOrder("biggest"); } }
+        public bool NewestFirst { get { return programOrder != "biggest"; } set { if (value) SetProgramOrder("newest"); } }
+
+        private void SetProgramOrder(string order)
+        {
+            if (programOrder == order) return;
+            programOrder = order;
+            Raise("BiggestFirst");
+            Raise("NewestFirst");
+            ShowPrograms();
+        }
         /// <summary>What is typed in "Find a program". The list narrows as you type.</summary>
         public string ProgramFilter { get { return programFilter; } set { if (Set(ref programFilter, value ?? "")) ShowPrograms(); } }
 
@@ -84,8 +95,8 @@ namespace SecHUD
             RefreshCareCommand = new RelayCommand(o => LoadCare(true));
             CleanJunkCommand = new RelayCommand(o => CleanJunk());
             OpenStorageCommand = new RelayCommand(o => OpenPage("ms-settings:storagesense"));
-            SortNewestCommand = new RelayCommand(o => { programOrder = "newest"; Raise("BiggestFirst"); ShowPrograms(); });
-            SortBiggestCommand = new RelayCommand(o => { programOrder = "biggest"; Raise("BiggestFirst"); ShowPrograms(); });
+            SortNewestCommand = new RelayCommand(o => SetProgramOrder("newest"));
+            SortBiggestCommand = new RelayCommand(o => SetProgramOrder("biggest"));
         }
 
         /// <summary>Called when the PC care area is opened. Reads everything once, then only when asked to refresh.</summary>

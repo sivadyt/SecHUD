@@ -2445,6 +2445,12 @@ static partial class Tests
             vm.ProgramFilter = "";
             vm.SortNewestCommand.Execute(null);
             Check("and back to newest first", !vm.BiggestFirst && vm.Programs[0].Name == "Small new" && vm.Programs.Count == 4);
+            vm.BiggestFirst = true;
+            bool switched = vm.BiggestFirst && !vm.NewestFirst && vm.Programs[0].Name == "Huge game";
+            vm.BiggestFirst = false;   // the other button being switched off must not change the order
+            switched = switched && vm.BiggestFirst;
+            vm.NewestFirst = true;
+            Check("the two sort buttons always agree with the order on screen", switched && vm.NewestFirst && !vm.BiggestFirst && vm.Programs[0].Name == "Small new");
 
             asked.Clear(); answer = false;
             vm.Programs[0].UninstallCommand.Execute(null);
