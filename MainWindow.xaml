@@ -58,6 +58,7 @@
                     <RadioButton x:Name="NavHome" GroupName="Nav" IsChecked="True" Style="{StaticResource NavButton}" Content="HOME"/>
                     <RadioButton x:Name="NavTimeline" GroupName="Nav" Style="{StaticResource NavButton}" Content="TIMELINE"/>
                     <RadioButton x:Name="NavInventory" GroupName="Nav" Style="{StaticResource NavButton}" Content="INVENTORY"/>
+                    <RadioButton x:Name="NavCare" GroupName="Nav" Style="{StaticResource NavButton}" Content="PC CARE" Checked="NavCare_Checked"/>
                     <RadioButton x:Name="NavSettings" GroupName="Nav" Style="{StaticResource NavButton}" Content="SETTINGS"/>
                 </StackPanel>
 
@@ -778,6 +779,135 @@
                         </StackPanel>
                     </ScrollViewer>
             </Grid>
+
+            <!-- ================= PC CARE: crashed programs, junk files, installed programs ================= -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Visibility="{Binding IsChecked, ElementName=NavCare, Converter={StaticResource BoolToVis}}">
+                <StackPanel Margin="36,26,36,26">
+                    <DockPanel LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding CareTitle}" Style="{StaticResource Headline}"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource TextLinkButton}" Content="Refresh" Command="{Binding RefreshCareCommand}" VerticalAlignment="Bottom"
+                                ToolTip="Reads the crash records, leftovers and program list again."/>
+                    </DockPanel>
+                    <TextBlock Text="{Binding CareSub}" Style="{StaticResource LeadText}" Margin="0,4,0,0" MaxWidth="760" HorizontalAlignment="Left"/>
+
+                    <!-- Crashed programs -->
+                    <DockPanel LastChildFill="False" Margin="0,26,0,6">
+                        <TextBlock DockPanel.Dock="Left" Text="Crashed programs, last 7 days" Style="{StaticResource SectionHead}"/>
+                        <TextBlock DockPanel.Dock="Right" Text="From Windows' own crash records" Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
+                    </DockPanel>
+                    <TextBlock Text="{Binding CrashNote}" Style="{StaticResource SoftText}" FontSize="15" Foreground="{StaticResource CyanBrush}"
+                               Visibility="{Binding HasCrashNote, Converter={StaticResource BoolToVis}}"/>
+                    <ItemsControl ItemsSource="{Binding Crashes}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Program}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Sentence}" Style="{StaticResource BodyText}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Verdict}" FontSize="15" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+                                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Repeating}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource HazardBrush}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Button Grid.Column="3" Style="{StaticResource TextLinkButton}" Content="What to try" Command="{Binding AdviceCommand}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Junk files: only the temp folder and the Recycle Bin, and only after a yes -->
+                    <DockPanel LastChildFill="False" Margin="0,30,0,6">
+                        <TextBlock DockPanel.Dock="Left" Text="Junk files" Style="{StaticResource SectionHead}"/>
+                        <TextBlock DockPanel.Dock="Right" Text="No registry cleaning. Only what is listed here." Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
+                    </DockPanel>
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,9,0,9">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                            <CheckBox Grid.Column="0" Style="{StaticResource HudCheck}" IsChecked="{Binding CleanTemp}" VerticalAlignment="Center" Foreground="White" FontSize="16" FontWeight="SemiBold" Content="Temporary files"/>
+                            <TextBlock Grid.Column="1" Text="{Binding TempDetail}" Style="{StaticResource SoftText}" FontSize="15" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{Binding TempText}" Foreground="White" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,9,0,9">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                            <CheckBox Grid.Column="0" Style="{StaticResource HudCheck}" IsChecked="{Binding CleanBin}" VerticalAlignment="Center" Foreground="White" FontSize="16" FontWeight="SemiBold" Content="Recycle Bin"/>
+                            <TextBlock Grid.Column="1" Text="{Binding BinDetail}" Style="{StaticResource SoftText}" FontSize="15" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{Binding BinText}" Foreground="White" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,5,0,5">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Windows update leftovers" Foreground="{StaticResource MutedBrush}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Windows cleans these up itself. SecHUD leaves them alone." Style="{StaticResource SoftText}" FontSize="15" VerticalAlignment="Center"/>
+                            <Button Grid.Column="2" Style="{StaticResource TextLinkButton}" Content="Open Storage settings" Command="{Binding OpenStorageCommand}"/>
+                        </Grid>
+                    </Border>
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource PlateButton}" Background="{StaticResource PlateCyanBrush}" Content="{Binding CleanLabel}" Command="{Binding CleanJunkCommand}" IsEnabled="{Binding CanClean}"/>
+                            <TextBlock Text="You are shown what will go, and asked, before anything is deleted." Style="{StaticResource SoftText}" FontSize="15" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Programs: newest first to spot what you did not mean to install, biggest first to see what takes the room -->
+                    <Grid Margin="0,30,0,6">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="280"/></Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{Binding ProgramsTitle}" Style="{StaticResource SectionHead}" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <RadioButton GroupName="ProgramSort" IsChecked="True" Style="{StaticResource TabButton}" Content="NEWEST FIRST" Command="{Binding SortNewestCommand}" ToolTip="What was installed most recently is at the top"/>
+                            <RadioButton GroupName="ProgramSort" Style="{StaticResource TabButton}" Content="BIGGEST FIRST" Command="{Binding SortBiggestCommand}" ToolTip="What takes the most room is at the top"/>
+                        </StackPanel>
+                        <TextBox Grid.Column="3" Style="{StaticResource InputBox}" Text="{Binding ProgramFilter, UpdateSourceTrigger=PropertyChanged}" ToolTip="Type part of a program's name or its maker"/>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Programs}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,7">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="340"/><ColumnDefinition Width="*"/><ColumnDefinition Width="128"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                            <TextBlock Text="{Binding Name}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                            <TextBlock Text="{Binding Publisher}" Style="{StaticResource SoftText}" FontSize="13" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="Detail" Grid.Column="1" Text="{Binding Detail}" Style="{StaticResource SoftText}" FontSize="15" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="{Binding Size}" Foreground="White" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                                            <!-- Biggest first: a bar as long as this program is big next to the biggest one -->
+                                            <Border Height="4" Margin="0,4,0,0" Background="{StaticResource LineBrush}" HorizontalAlignment="Right" Width="110"
+                                                    Visibility="{Binding DataContext.BiggestFirst, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BoolToVis}}">
+                                                <Border Background="{StaticResource CyanBrush}" HorizontalAlignment="Left" Width="{Binding Bar}"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <Button Grid.Column="3" Style="{StaticResource OutlineButton}" Content="Uninstall" Command="{Binding UninstallCommand}" MinHeight="34" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding StartsWithWindows}" Value="True">
+                                        <Setter TargetName="Detail" Property="Foreground" Value="{StaticResource HazardBrush}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding ProgramsNote}" Style="{StaticResource SoftText}" FontSize="15" Foreground="{StaticResource TextBrush}" Margin="0,12,0,0"/>
+                    <TextBlock Style="{StaticResource SoftText}" Margin="0,6,0,0"
+                               Text="Uninstall runs the program's own uninstaller, the same one Windows uses. Sizes are what each program reports to Windows. Where a program reports none, SecHUD measures its folder."/>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- ================= SETTINGS: Recommended or Custom, and the ignored list ================= -->
             <Grid Grid.Row="1" Margin="28,14,28,14" Visibility="{Binding IsChecked, ElementName=NavSettings, Converter={StaticResource BoolToVis}}">

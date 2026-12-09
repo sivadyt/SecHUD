@@ -260,13 +260,14 @@ one sees UPDATE AVAILABLE within a day. Pushing a tag such as `v0.8.0` does the 
 
 ## Finding your way around
 
-Four areas across the top:
+Five areas across the top:
 
 | Area | What is in it |
 |---|---|
 | Home | What needs you right now. Each finding is a placard: what happened, why it matters, what to do, and the buttons to do it. The line above them shows where it sits between the internet and this PC. |
 | Timeline | Everything that happened, searchable, with ATT&CK tags. Charts for the last 24 hours. Syslog lines from other devices when syslog intake is on. |
 | Inventory | Devices, this PC's listening ports, everything that starts with Windows, the router's port forwards, Proxmox guests, and the raw result of every check. |
+| PC care | Programs that crashed this week, old leftovers you can clean up, and every installed program by date or by size, with Uninstall. |
 | Settings | Recommended or Custom, phone alerts, and the list of ignored programs. |
 
 On a placard, **Copy this alert** puts a plain-English version on the clipboard. Your user name,
@@ -307,6 +308,23 @@ also where malware hides. On some PCs Windows asks for
 permission before a scan can start. SecHUD tells you first, then Windows shows its own prompt.
 If another antivirus is protecting the PC, Windows switches Defender off, and SecHUD points you
 to that program.
+
+### PC care
+
+PC care is about keeping the PC tidy, not about threats. It reads everything the first time you
+open it, and nothing is changed until you press a button.
+
+- **Crashed programs** come from Windows' own crash records for the last 7 days. One crash is a
+  one-off. Three or more and the row says the program keeps crashing, with what to try.
+- **Junk files** are two things only: temporary files older than a day, and the Recycle Bin.
+  Clean up lists what will go and asks first. Files a program is still using are skipped.
+  SecHUD does not clean the registry and does not touch Windows' own update leftovers.
+- **Programs** is the same list Windows shows under installed apps. Newest first is for spotting
+  something you did not mean to install. Biggest first shows what takes the most room. A program
+  that reports no size (most games) has its own folder measured, and a size with a + means the
+  measuring ran out of time, so it is at least that big.
+- **Uninstall** starts the program's own uninstaller after asking. SecHUD does not delete a
+  program's files itself.
 
 ### The first scan
 
@@ -411,6 +429,10 @@ Everything is plain JSON or text under `%LOCALAPPDATA%\SecHUD`:
   switch somewhere else, the change is found on the next scan.
 - The maker list is a snapshot of the IEEE registry, so a very new maker can show up blank.
 - SecHUD runs as a normal user and never asks for admin.
+- PC care lists programs from Windows' installed list. Apps from the Microsoft Store are not in
+  that list, so they are not shown.
+- Sizes are what each program reports, or its install folder. Saves and downloads a program keeps
+  somewhere else are not counted.
 
 ## What it sends
 
@@ -438,7 +460,10 @@ leaves your network. Exported reports leave out your public address.
 | `Core/History.cs`, `Core/Report.cs` | History file, charts data and HTML export |
 | `Core/Store.cs`, `Core/Secrets.cs`, `Core/Models.cs` | Storage, DPAPI secrets, data types |
 | `Core/Native.cs` | The few Windows API calls .NET has no wrapper for |
-| `Core/ViewModels.cs` | What the window binds to, and the scan loop |
+| `Core/Guide.cs` | The plain-words text: placards, ports explained, the first-scan review |
+| `Core/Defender.cs` | Virus scans and the caught list, through Windows Defender |
+| `Core/PcCare.cs` | Crashed programs, junk files and the installed program list |
+| `Core/ViewModels.cs`, `Core/HomeViewModels.cs`, `Core/CareViewModels.cs`, `Core/PcCareViewModels.cs` | What the window binds to, and the scan loop |
 | `MainWindow.xaml`, `App.xaml` | The window and its theme |
 | `tests/` | Automated tests and the live test script |
 | `setup/` | SecHUD-Setup.exe: the installer and uninstaller |

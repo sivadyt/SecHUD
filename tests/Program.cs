@@ -82,6 +82,7 @@ static partial class Tests
             FirstRunReview();
             VirusScansInTheWindow();
             HelpersAndUndo();
+            PcCareArea();
             PlatformTests();
         }
         catch (Exception ex)
@@ -2266,6 +2267,251 @@ static partial class Tests
             try { File.Delete(scratch); } catch { }
             File.Delete(Store.ConfigPath);
             File.Delete(Store.VirusPath);
+        }
+    }
+
+    static void PcCareArea()
+    {
+        var now = new DateTime(2026, 12, 9, 15, 0, 0);
+
+        // Crashed programs.
+        var crashes = new List<CrashEvent>
+        {
+            new CrashEvent { Program = "Plex Media Server.exe", When = now.AddHours(-1).AddMinutes(-50) },
+            new CrashEvent { Program = "plex media server.exe", When = now.AddDays(-2) },
+            new CrashEvent { Program = "Plex Media Server.exe", When = now.AddDays(-3) },
+            new CrashEvent { Program = "Plex Media Server.exe", When = now.AddDays(-4), Hang = true },
+            new CrashEvent { Program = "spotify.exe", When = now.AddDays(-1).AddHours(-2), Hang = true },
+            new CrashEvent { Program = "  ", When = now },
+            null
+        };
+        List<CrashRow> rows = PcCare.SummarizeCrashes(crashes, now);
+        Check("crashes are counted per program, the worst first", rows.Count == 2 && rows[0].Program == "Plex Media Server" && rows[0].Count == 4 && rows[0].Repeating && rows[0].Verdict == "Keeps crashing"
+            && rows[0].Sentence == "Crashed or stopped responding 4 times. Last time today at 1:10 PM.");
+        Check("a single hang is a one-off, in plain words", rows[1].Program == "Spotify" && !rows[1].Repeating && rows[1].Verdict == "One-off"
+            && rows[1].Sentence == "Stopped responding once. Last time yesterday at 1:00 PM." && rows[1].Advice.StartsWith("One crash is normally nothing"));
+        Check("no crashes gives no rows", PcCare.SummarizeCrashes(null, now).Count == 0 && PcCare.SummarizeCrashes(new List<CrashEvent>(), now).Count == 0);
+        Check("an older crash is dated, and two crashes say twice", PcCare.WhenText(now.AddDays(-5), now) == "on Dec 4"
+            && PcCare.SummarizeCrashes(new[] { new CrashEvent { Program = "a.exe", When = now }, new CrashEvent { Program = "A.EXE", When = now } }, now)[0].Sentence.StartsWith("Crashed twice."));
+
+        // Sizes.
+        Check("sizes are rounded the way people say them", PcCare.SizeText(0) == "0 MB" && PcCare.SizeText(500) == "under 1 MB" && PcCare.SizeText(5 * 1048576L) == "5 MB"
+            && PcCare.SizeText(1717986918) == "1.6 GB" && PcCare.SizeText(51539607552) == "48 GB" && PcCare.SizeText(-5) == "0 MB");
+
+        // The program list.
+        Func<Dictionary<string, object>, Func<string, object>> from = values => name => values.ContainsKey(name) ? values[name] : null;
+        InstalledProgram plain = PcCare.FromValues("Plex", from(new Dictionary<string, object> { { "DisplayName", " Plex Media Server " }, { "Publisher", "Plex, Inc." }, { "UninstallString", "\"C:\\Plex\\uninstall.exe\" /S" },
+            { "EstimatedSize", 491520 }, { "InstallDate", "20260310" }, { "InstallLocation", "\"C:\\Plex\"" } }));
+        Check("a program is read from Windows' list with its size, date and folder", plain != null && plain.Name == "Plex Media Server" && plain.Publisher == "Plex, Inc." && plain.Bytes == 491520L * 1024
+            && plain.Installed == new DateTime(2026, 3, 10) && plain.Folder == "C:\\Plex" && plain.UninstallString == "\"C:\\Plex\\uninstall.exe\" /S");
+        Check("parts of Windows, patches and entries that cannot be uninstalled are left out",
+            PcCare.FromValues("a", from(new Dictionary<string, object> { { "DisplayName", "Part" }, { "UninstallString", "x" }, { "SystemComponent", 1 } })) == null
+            && PcCare.FromValues("b", from(new Dictionary<string, object> { { "DisplayName", "Patch" }, { "UninstallString", "x" }, { "ParentKeyName", "Office" } })) == null
+            && PcCare.FromValues("c", from(new Dictionary<string, object> { { "DisplayName", "No way out" } })) == null
+            && PcCare.FromValues("d", from(new Dictionary<string, object> { { "UninstallString", "x" } })) == null);
+        InstalledProgram msi = PcCare.FromValues("{1234-ABCD}", from(new Dictionary<string, object> { { "DisplayName", "Tool" }, { "UninstallString", "MsiExec.exe /I{1234-ABCD}" }, { "WindowsInstaller", 1 }, { "InstallDate", "not a date" } }));
+        Check("a Windows Installer program is removed by its ID, not changed", msi.UninstallString == "MsiExec.exe /X{1234-ABCD}" && msi.Installed == null && msi.Bytes == 0);
+
+        var list = new List<InstalledProgram>
+        {
+            new InstalledProgram { Name = "Small new", Publisher = "Acme", Installed = now.AddDays(-3), Bytes = 10 * 1048576L },
+            new InstalledProgram { Name = "Huge game", Publisher = "Games Co", Installed = now.AddMonths(-9), Bytes = 60L * 1073741824 },
+            new InstalledProgram { Name = "Middle", Publisher = "Acme", Installed = now.AddDays(-40), Bytes = 2L * 1073741824 },
+            new InstalledProgram { Name = "No facts", Publisher = "" },
+            null
+        };
+        Check("newest first is the default order", PcCare.Sort(list, "newest", "").Select(p => p.Name).SequenceEqual(new[] { "Small new", "Middle", "Huge game", "No facts" })
+            && PcCare.Sort(list, null, null).First().Name == "Small new");
+        Check("biggest first puts what takes the most room at the top", PcCare.Sort(list, "biggest", "").Select(p => p.Name).SequenceEqual(new[] { "Huge game", "Middle", "Small new", "No facts" }));
+        Check("the search looks at the name and the maker", PcCare.Sort(list, "biggest", "acme").Select(p => p.Name).SequenceEqual(new[] { "Middle", "Small new" })
+            && PcCare.Sort(list, "newest", "GAME").Count == 1 && PcCare.Sort(list, "newest", "zzz").Count == 0);
+        Check("a program's line says when it arrived and how big it is", PcCare.ProgramDetail(list[0], now) == "Installed 3 days ago. 10 MB."
+            && PcCare.ProgramDetail(list[1], now) == "Installed in March. 60 GB." && PcCare.ProgramDetail(list[3], now) == "Size not known."
+            && PcCare.ProgramDetail(new InstalledProgram { Installed = now.AddYears(-2), Bytes = 1073741824, Measured = true }, now) == "Installed in December 2024. 1.0 GB on disk."
+            && PcCare.ProgramDetail(new InstalledProgram { Installed = now, Bytes = 3L * 1073741824, Measured = true, Partial = true }, now) == "Installed today. At least 3.0 GB on disk.");
+        Check("only a program's own folder is measured, never a shared one", PcCare.IsOwnFolder("C:\\Games\\Space Colony") && PcCare.IsOwnFolder("D:\\Steam\\steamapps\\common\\Game\\")
+            && !PcCare.IsOwnFolder("C:\\") && !PcCare.IsOwnFolder("C:\\Program Files") && !PcCare.IsOwnFolder("C:\\Program Files (x86)\\") && !PcCare.IsOwnFolder("C:\\Windows\\System32")
+            && !PcCare.IsOwnFolder("C:\\Users\\ty\\AppData\\Local") && !PcCare.IsOwnFolder("") && !PcCare.IsOwnFolder(null) && !PcCare.IsOwnFolder("Plex"));
+
+        // Junk files, in a scratch folder that stands in for the temp folder.
+        Func<List<CrashEvent>> realCrashes = PcCare.CrashReader;
+        Func<string> realTemp = PcCare.TempFolder;
+        Func<JunkInfo> realBin = PcCare.BinReader;
+        Func<string> realEmptier = PcCare.BinEmptier;
+        Func<List<InstalledProgram>> realPrograms = PcCare.ProgramReader;
+        Func<string, string> realStarter = PcCare.Starter;
+        string scratch = Path.Combine(Path.GetTempPath(), "sechud-care-" + Guid.NewGuid().ToString("N"));
+        string junk = Path.Combine(scratch, "temp");
+        string outside = Path.Combine(scratch, "keep.txt");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(junk, "old-install", "deeper"));
+            Directory.CreateDirectory(Path.Combine(junk, "busy"));
+            Action<string, int, int> write = (path, bytes, daysOld) => { File.WriteAllBytes(path, new byte[bytes]); File.SetLastWriteTime(path, DateTime.Now.AddDays(-daysOld)); };
+            write(Path.Combine(junk, "a.tmp"), 1000, 3);
+            write(Path.Combine(junk, "old-install", "b.log"), 2000, 30);
+            write(Path.Combine(junk, "old-install", "deeper", "c.bin"), 3000, 5);
+            write(Path.Combine(junk, "busy", "old.tmp"), 500, 2);
+            write(Path.Combine(junk, "busy", "fresh.tmp"), 7000, 0);
+            write(Path.Combine(junk, "today.tmp"), 9000, 0);
+            write(outside, 4000, 10);
+            PcCare.TempFolder = () => junk;
+
+            JunkInfo measured = PcCare.MeasureTemp(DateTime.Now);
+            Check("only temp files older than a day count as junk", measured.Count == 4 && measured.Bytes == 6500 && measured.Files.All(f => !f.EndsWith("fresh.tmp") && !f.EndsWith("today.tmp")));
+            measured.Files.Add(outside);
+            measured.Files.Add(Path.Combine(junk, "..", "keep.txt"));
+            JunkInfo freed = PcCare.CleanTemp(measured);
+            Check("cleaning removes exactly those files and says how much it freed", freed.Count == 4 && freed.Bytes == 6500 && !File.Exists(Path.Combine(junk, "a.tmp")) && !File.Exists(Path.Combine(junk, "busy", "old.tmp")));
+            Check("newer files are left alone", File.Exists(Path.Combine(junk, "today.tmp")) && File.Exists(Path.Combine(junk, "busy", "fresh.tmp")));
+            Check("a file outside the temp folder is never deleted, even if it is on the list", File.Exists(outside));
+            Check("a folder left empty goes too, one that still holds something stays", !Directory.Exists(Path.Combine(junk, "old-install")) && Directory.Exists(Path.Combine(junk, "busy")) && Directory.Exists(junk));
+            Check("cleaning nothing is fine", PcCare.CleanTemp(null).Count == 0 && PcCare.CleanTemp(new JunkInfo()).Bytes == 0);
+            PcCare.TempFolder = () => Path.Combine(scratch, "not there");
+            Check("a missing temp folder measures as empty", PcCare.MeasureTemp(DateTime.Now).Count == 0);
+
+            bool complete;
+            Check("a folder's size is everything inside it", PcCare.FolderBytes(junk, 5000, out complete) == 16000 && complete && PcCare.FolderBytes(Path.Combine(scratch, "nope"), 5000) == 0);
+            Check("measuring that runs out of time says it did not finish", PcCare.FolderBytes(junk, -1, out complete) == 0 && !complete);
+
+            // The PC care area in the window.
+            write(Path.Combine(junk, "left.tmp"), 3 * 1048576, 4);
+            string game = Path.Combine(scratch, "Space Colony");
+            Directory.CreateDirectory(game);
+            write(Path.Combine(game, "data.pak"), 5 * 1048576, 100);
+            int emptied = 0;
+            var started = new List<string>();
+            JunkInfo bin = new JunkInfo { Bytes = 200 * 1048576L, Count = 12 };
+            PcCare.TempFolder = () => junk;
+            PcCare.CrashReader = () => crashes.Where(c => c != null).ToList();
+            PcCare.BinReader = () => bin;
+            PcCare.BinEmptier = () => { emptied++; bin = new JunkInfo(); return ""; };
+            PcCare.Starter = line => { started.Add(line); return ""; };
+            PcCare.ProgramReader = () => new List<InstalledProgram>
+            {
+                new InstalledProgram { Name = "Small new", Publisher = "Acme", Installed = DateTime.Now.AddDays(-3), Bytes = 10 * 1048576L, UninstallString = "small.exe /u" },
+                new InstalledProgram { Name = "Huge game", Publisher = "Games Co", Installed = DateTime.Now.AddMonths(-9), Bytes = 60L * 1073741824, UninstallString = "huge.exe /u" },
+                new InstalledProgram { Name = "Space Colony", Publisher = "Games Co", Installed = DateTime.Now.AddDays(-40), Folder = game, UninstallString = "colony.exe /u" },
+                new InstalledProgram { Name = "No facts", Publisher = "", UninstallString = "nofacts.exe" }
+            };
+
+            File.Delete(Store.ConfigPath);
+            var vm = new MainViewModel();
+            var asked = new List<string>();
+            var messages = new List<string>();
+            bool answer = false;
+            vm.Confirm = question => { asked.Add(question); return answer; };
+            vm.ShowMessage = text => messages.Add(text);
+            Check("PC care reads nothing until it is opened", vm.Crashes.Count == 0 && vm.Programs.Count == 0 && vm.CareTitle == "Looking at this PC...");
+            vm.LoadCare();
+            for (int i = 0; i < 400 && !vm.ProgramsNote.StartsWith("Together"); i++) Thread.Sleep(25);
+
+            Check("the headline counts the programs that keep crashing and the leftovers", vm.CareTitle == "One program keeps crashing." && vm.CareSub.StartsWith("203 MB of leftovers can go."));
+            Check("the crash rows are shown with their verdicts", vm.Crashes.Count == 2 && vm.Crashes[0].Program == "Plex Media Server" && vm.Crashes[0].Repeating && vm.Crashes[1].Verdict == "One-off" && !vm.HasCrashNote);
+            vm.Crashes[0].AdviceCommand.Execute(null);
+            Check("What to try gives advice for that program", messages.Count == 1 && messages[0].StartsWith("Plex Media Server") && messages[0].Contains("Update it first"));
+            Check("the junk rows say what there is", vm.TempText == "3 MB" && vm.TempDetail.StartsWith("1 scratch file ") && vm.BinText == "200 MB" && vm.BinDetail.StartsWith("12 files you already deleted")
+                && vm.CanClean && vm.CleanLabel == "Clean up 203 MB");
+            vm.CleanBin = false;
+            Check("unticking a row takes it out of the total", vm.CleanLabel == "Clean up 3 MB" && vm.CanClean);
+            vm.CleanTemp = false;
+            Check("with nothing ticked there is nothing to clean", vm.CleanLabel == "Nothing to clean up" && !vm.CanClean);
+            vm.CleanJunkCommand.Execute(null);
+            Check("and the button does nothing", asked.Count == 0);
+            vm.CleanTemp = true; vm.CleanBin = true;
+
+            vm.CleanJunkCommand.Execute(null);
+            Check("cleaning shows what will go and asks first", asked.Count == 1 && asked[0].StartsWith("Clean up 203 MB?") && asked[0].Contains("left.tmp") && asked[0].Contains("Everything in the Recycle Bin: 12 files")
+                && asked[0].Contains("cannot be brought back"));
+            Check("saying no deletes nothing", File.Exists(Path.Combine(junk, "left.tmp")) && emptied == 0);
+            answer = true;
+            vm.CleanJunkCommand.Execute(null);
+            for (int i = 0; i < 400 && !vm.FooterNote.StartsWith("Freed"); i++) Thread.Sleep(25);
+            Check("saying yes removes the old temp files and empties the bin", !File.Exists(Path.Combine(junk, "left.tmp")) && emptied == 1 && File.Exists(Path.Combine(junk, "today.tmp")) && File.Exists(outside));
+            Check("it says how much was freed and updates the rows", vm.FooterNote == "Freed 203 MB." && vm.TempText == "0 MB" && vm.BinText == "0 MB" && vm.BinDetail == "Empty." && !vm.CanClean
+                && vm.CareSub.StartsWith("There is very little to clean up."));
+            Check("the clean-up is in the timeline", vm.Events.Any(e => (e.RawMessage ?? e.Message ?? "").Contains("cleaned up 203 MB of junk files")));
+
+            Check("programs open newest first, with no bars", vm.Programs.Select(p => p.Name).SequenceEqual(new[] { "Small new", "Space Colony", "Huge game", "No facts" }) && !vm.BiggestFirst && vm.Programs.All(p => p.Bar == 0)
+                && vm.ProgramsTitle == "Programs, 4 installed");
+            ProgramRowViewModel colony = vm.Programs.First(p => p.Name == "Space Colony");
+            Check("a program that reports no size has its folder measured", colony.Size == "5 MB" && colony.Detail.EndsWith("5 MB on disk."));
+            Check("the note adds the sizes up and admits what it could not measure", vm.ProgramsNote == "Together they take 60 GB. 1 program gives no size and could not be measured.");
+            vm.SortBiggestCommand.Execute(null);
+            Check("biggest first shows what takes the most room at the top", vm.BiggestFirst && vm.Programs.Select(p => p.Name).SequenceEqual(new[] { "Huge game", "Small new", "Space Colony", "No facts" }));
+            Check("each bar is as long as the program is big next to the biggest", vm.Programs[0].Bar == 110 && vm.Programs[1].Bar >= 2 && vm.Programs[1].Bar < 5 && vm.Programs[3].Bar == 0 && vm.Programs[3].Size == "");
+            vm.ProgramFilter = "games";
+            Check("typing narrows the list and says how many are shown", vm.Programs.Select(p => p.Name).SequenceEqual(new[] { "Huge game", "Space Colony" }) && vm.ProgramsTitle == "Programs, 4 installed, 2 shown");
+            vm.ProgramFilter = "";
+            vm.SortNewestCommand.Execute(null);
+            Check("and back to newest first", !vm.BiggestFirst && vm.Programs[0].Name == "Small new" && vm.Programs.Count == 4);
+
+            asked.Clear(); answer = false;
+            vm.Programs[0].UninstallCommand.Execute(null);
+            Check("uninstalling asks first and explains what will happen", asked.Count == 1 && asked[0].StartsWith("Uninstall Small new?") && asked[0].Contains("own uninstaller") && started.Count == 0);
+            answer = true;
+            vm.Programs[0].UninstallCommand.Execute(null);
+            Check("a yes starts that program's own uninstaller and nothing else", started.SequenceEqual(new[] { "small.exe /u" }) && vm.FooterNote.StartsWith("The uninstaller for Small new has started.")
+                && vm.Events.Any(e => (e.RawMessage ?? e.Message ?? "").Contains("started the uninstaller for Small new")));
+            PcCare.Starter = line => "Access is denied.";
+            messages.Clear();
+            vm.Programs[1].UninstallCommand.Execute(null);
+            Check("an uninstaller that will not start is reported", messages.Count == 1 && messages[0].Contains("could not be started") && messages[0].Contains("Access is denied."));
+
+            // Records Windows will not give.
+            PcCare.CrashReader = () => { throw new UnauthorizedAccessException(); };
+            PcCare.ProgramReader = () => new List<InstalledProgram>();
+            vm.RefreshCareCommand.Execute(null);
+            for (int i = 0; i < 400 && !vm.HasCrashNote; i++) Thread.Sleep(25);
+            for (int i = 0; i < 400 && vm.Programs.Count > 0; i++) Thread.Sleep(25);
+            Check("crash records that cannot be read are said so, not shown as no crashes", vm.CrashNote == "Windows would not let SecHUD read its crash records." && vm.Crashes.Count == 0);
+            PcCare.CrashReader = () => new List<CrashEvent>();
+            for (int i = 0; i < 100 && vm.CareTitle.StartsWith("Looking"); i++) Thread.Sleep(25);
+            Thread.Sleep(100);
+            vm.RefreshCareCommand.Execute(null);
+            for (int i = 0; i < 400 && vm.CrashNote != "No program crashed in the last 7 days."; i++) Thread.Sleep(25);
+            Check("a clean week says so and the headline is calm", vm.CrashNote == "No program crashed in the last 7 days." && vm.CareTitle == "This PC is in good shape.");
+
+            // The demo never deletes or uninstalls anything.
+            PcCare.Starter = line => { started.Add("demo:" + line); return ""; };
+            PcCare.CrashReader = () => { started.Add("read"); return new List<CrashEvent>(); };
+            emptied = 0;
+            File.Delete(Store.ConfigPath);
+            var demo = new MainViewModel();
+            demo.LoadDemo();
+            demo.Confirm = question => true;
+            demo.LoadCare();
+            for (int i = 0; i < 400 && demo.Programs.Count == 0; i++) Thread.Sleep(25);
+            Check("the demo's PC care is made up: a crashing program, leftovers and a few programs", demo.CareTitle == "One program keeps crashing." && demo.Crashes.Count == 2 && demo.Programs.Count == 5
+                && demo.CleanLabel == "Clean up 2.4 GB" && demo.Programs[0].Name == "Free PDF Converter" && demo.Programs[0].StartsWithWindows && !started.Contains("read"));
+            demo.SortBiggestCommand.Execute(null);
+            Check("its biggest program is the game", demo.Programs[0].Name == "Space Colony (a game)" && demo.Programs[0].Size == "48 GB" && demo.Programs[0].Bar == 110);
+            demo.Programs[0].UninstallCommand.Execute(null);
+            demo.CleanJunkCommand.Execute(null);
+            for (int i = 0; i < 400 && !demo.FooterNote.StartsWith("Freed"); i++) Thread.Sleep(25);
+            Check("in the demo nothing is uninstalled, deleted or emptied", !started.Any(s => s.StartsWith("demo:")) && emptied == 0 && File.Exists(Path.Combine(junk, "today.tmp")) && demo.FooterNote == "Freed 2.4 GB.");
+        }
+        finally
+        {
+            PcCare.CrashReader = realCrashes; PcCare.TempFolder = realTemp; PcCare.BinReader = realBin; PcCare.BinEmptier = realEmptier; PcCare.ProgramReader = realPrograms; PcCare.Starter = realStarter;
+            try { Directory.Delete(scratch, true); } catch { }
+        }
+
+        // On Windows, read the real records. Nothing is cleaned and nothing is uninstalled.
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            List<InstalledProgram> programs = PcCare.ProgramReader();
+            Console.WriteLine("INFO  real program list: " + programs.Count + " programs, " + programs.Count(p => p.Bytes > 0) + " report a size, biggest "
+                + (programs.Count == 0 ? "none" : PcCare.Sort(programs, "biggest", "")[0].Name + " " + PcCare.SizeText(PcCare.Sort(programs, "biggest", "")[0].Bytes)));
+            Check("Windows' own list of installed programs can be read", programs.Count > 0 && programs.All(p => p.Name.Length > 0 && p.UninstallString.Length > 0));
+            string crashInfo;
+            try { List<CrashEvent> real = PcCare.CrashReader(); crashInfo = real.Count + " in the last 7 days"; }
+            catch (Exception ex) { crashInfo = "could not be read: " + ex.GetType().Name; }
+            Console.WriteLine("INFO  real crash records: " + crashInfo);
+            JunkInfo realBinInfo = PcCare.BinReader();
+            JunkInfo realTempInfo = PcCare.MeasureTemp(DateTime.Now);
+            Console.WriteLine("INFO  real leftovers: Recycle Bin " + realBinInfo.Count + " files " + PcCare.SizeText(realBinInfo.Bytes) + ", temp " + realTempInfo.Count + " files " + PcCare.SizeText(realTempInfo.Bytes));
+            Check("the Recycle Bin and the temp folder can be measured", realBinInfo.Bytes >= 0 && realBinInfo.Count >= 0 && realTempInfo.Bytes >= 0);
         }
     }
 

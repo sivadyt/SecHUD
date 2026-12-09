@@ -184,6 +184,7 @@ namespace SecHUD
             GoCommand = new RelayCommand(o => Go(o as string));
             ApproveEverythingCommand = new RelayCommand(o => RunCard(new AlertCard { Kind = "check" }, "approve-all"));
             InitCare();
+            InitPcCare();
         }
 
         private void Go(string where)

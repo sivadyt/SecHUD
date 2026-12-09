@@ -96,6 +96,12 @@ namespace SecHUD
                 Settle();
                 NavSettings.IsChecked = true; TabIgnored.IsChecked = true; Settle();
                 Snapshot(pictureFolder, "undo", 1100);
+                GoTo("care"); Settle();
+                if (viewModel.Crashes.Count == 0 || viewModel.Programs.Count == 0) return "the demo's PC care screen is empty";
+                viewModel.SortBiggestCommand.Execute(null);
+                viewModel.ProgramFilter = "e"; viewModel.ProgramFilter = "";
+                Settle();
+                Snapshot(pictureFolder, "care", 1200);
                 GoTo("home"); Settle();
 
                 // The first-run review, opened on request in the demo, then accepted.
@@ -246,11 +252,18 @@ namespace SecHUD
                 case "ports": NavInventory.IsChecked = true; TabPorts.IsChecked = true; break;
                 case "autoruns": NavInventory.IsChecked = true; TabAutoruns.IsChecked = true; break;
                 case "checks": NavInventory.IsChecked = true; TabChecks.IsChecked = true; break;
+                case "care": NavCare.IsChecked = true; break;
                 case "router":
                     NavInventory.IsChecked = true;
                     if (viewModel.ShowRouterTab) TabRouter.IsChecked = true; else TabChecks.IsChecked = true;
                     break;
             }
+        }
+
+        /// <summary>PC care reads crash records, leftovers and the program list the first time it is opened, not at startup.</summary>
+        private void NavCare_Checked(object sender, RoutedEventArgs e)
+        {
+            if (viewModel != null) viewModel.LoadCare();
         }
 
         private void CopyText(string text)

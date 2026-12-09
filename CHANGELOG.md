@@ -3,6 +3,21 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 0.9.3
+
+- **PC care.** A fifth area at the top, next to Inventory. It reads this PC when you open it and
+  changes nothing until you press a button.
+- **Crashed programs.** Which programs crashed or stopped responding in the last 7 days, from
+  Windows' own records, with a plain verdict (one-off, or keeps crashing) and what to try.
+- **Junk files.** How much room old temporary files and the Recycle Bin take. Clean up shows
+  what will go and asks first. Only temp files older than a day are removed, files in use are
+  skipped, and there is no registry cleaning.
+- **Programs.** Everything installed, with who made it, when it arrived and how big it is.
+  **Newest first** puts something you did not mean to install at the top. **Biggest first**
+  shows what takes the most room, with a bar for each program and the total underneath.
+  Programs that report no size to Windows (most games) are measured from their folder.
+- **Uninstall.** Starts the program's own uninstaller, the same one Windows uses, after asking.
+
 ## 0.9.2
 
 - **Scan a file, scan a folder.** Two more buttons next to Quick scan and Full scan: pick one
