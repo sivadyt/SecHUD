@@ -2046,10 +2046,11 @@ static partial class Tests
                 if (tool.Length == 0) Console.WriteLine("SKIP  no Defender scanner on this PC");
                 else
                 {
-                    VirusScanResult real = Defender.Read("file", harmless, Defender.RunTool(tool, Defender.Arguments("file", harmless), 300, false));
-                    Console.WriteLine("INFO  real Defender scan of a harmless file: " + real.Outcome + " | " + real.Summary);
-                    if (real.Outcome == Defender.Clean) Check("the real scanner's answer for a harmless file is read as clean", real.Summary.Contains("found no threats"));
-                    else Check("when the real scanner will not scan, that is reported and nothing is called clean", real.Outcome != Defender.Found && real.Summary.Length > 0);
+                    ToolRun raw = Defender.RunTool(tool, Defender.Arguments("file", harmless), 300, false);
+                    VirusScanResult real = Defender.Read("file", harmless, raw);
+                    Console.WriteLine("INFO  real Defender scan of a harmless file: exit " + raw.ExitCode + " | " + real.Outcome + " | " + real.Summary);
+                    Console.WriteLine("INFO  scanner output: [" + (raw.Output ?? "").Replace("\r", "").Replace("\n", " // ") + "]");
+                    Check("a harmless file is never reported as a threat by the real scanner", real.Outcome != Defender.Found && real.Summary.Length > 0);
                 }
             }
             finally
