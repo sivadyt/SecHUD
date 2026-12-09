@@ -52,7 +52,7 @@ namespace SecHUD
         /// draw each one. A mistake in a layout shows up here as an error, not on someone's screen.
         /// Returns what went wrong, or "" when everything opened.
         /// </summary>
-        public string RunSelfTest()
+        public string RunSelfTest(string pictureFolder)
         {
             if (!demo) return "the self test only runs in the demo";
             try
@@ -74,9 +74,12 @@ namespace SecHUD
                 viewModel.UseCustomCommand.Execute(null); Settle();
                 viewModel.UseRecommendedCommand.Execute(null); Settle();
 
+                Snapshot(pictureFolder, "settings", 1100);
                 viewModel.DemoShowDoors();
                 GoTo("devices"); Settle();
+                Snapshot(pictureFolder, "doors", 1100);
                 GoTo("home"); Settle();
+                Snapshot(pictureFolder, "home", 1100);
                 if (viewModel.Cards.Count == 0) return "the demo has no placards on Home";
                 foreach (CardViewModel card in viewModel.Cards)
                 {
@@ -94,6 +97,31 @@ namespace SecHUD
             {
                 exiting = true; // the caller shuts the program down next, and sets the exit code itself
             }
+        }
+
+        /// <summary>
+        /// Demo only. Saves a picture of what the window is showing. The build machine's screen is
+        /// small, so the content is zoomed out until "height" units of it fit in the window, and the
+        /// picture is drawn at a matching higher resolution. The result looks like a taller window.
+        /// </summary>
+        private void Snapshot(string folder, string name, double height)
+        {
+            if (string.IsNullOrEmpty(folder) || ActualWidth < 1 || ActualHeight < 1) return;
+            double zoom = Math.Min(1.0, ActualHeight / height);
+            RootBorder.LayoutTransform = new System.Windows.Media.ScaleTransform(zoom, zoom);
+            Settle();
+
+            double dpi = 96.0 / zoom;
+            int pixelsWide = (int)Math.Round(ActualWidth / zoom);
+            int pixelsHigh = (int)Math.Round(ActualHeight / zoom);
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(pixelsWide, pixelsHigh, dpi, dpi, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(this);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            using (System.IO.FileStream file = System.IO.File.Create(System.IO.Path.Combine(folder, "sechud-" + name + ".png"))) encoder.Save(file);
+
+            RootBorder.LayoutTransform = null; // back to normal size
+            Settle();
         }
 
         /// <summary>Lets the window finish measuring, binding and drawing what was just shown.</summary>

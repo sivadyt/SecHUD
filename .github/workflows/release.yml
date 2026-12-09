@@ -54,13 +54,24 @@ jobs:
       - name: Open every screen once
         shell: pwsh
         run: |
-          $out = Join-Path $env:RUNNER_TEMP 'sechud-self-test.txt'
+          $folder = Join-Path $env:RUNNER_TEMP 'sechud-screens'
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          $out = Join-Path $folder 'self-test.txt'
           $app = Start-Process (Resolve-Path 'bin\Release\SecHUD.exe').Path -ArgumentList "--self-test=$out" -PassThru
           if (-not $app.WaitForExit(120000)) { $app | Stop-Process -Force; throw 'The self test did not finish in two minutes.' }
           if (-not (Test-Path $out)) { throw 'The self test wrote no result.' }
           $result = Get-Content $out -Raw
           Write-Host $result
           if (-not $result.StartsWith('OK')) { throw 'A screen failed to open.' }
+          Get-ChildItem $folder | ForEach-Object { Write-Host "$($_.Name)  $($_.Length) bytes" }
+
+      # Pictures of the main screens, drawn from the demo. No real data is in them.
+      - name: Keep the screen pictures
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecHUD-screens
+          path: ${{ runner.temp }}/sechud-screens/*.png
+          retention-days: 14
 
       - name: Build the installer
         run: dotnet build setup\SecHUD.Setup.csproj -c Release -nologo

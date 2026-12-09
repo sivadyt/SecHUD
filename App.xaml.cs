@@ -86,7 +86,8 @@ namespace SecHUD
                 window.Show();
                 if (!selfTest) return; // the demo stays open until its window is closed
 
-                string problem = window.RunSelfTest();
+                string pictures = string.IsNullOrEmpty(selfTestFile) ? "" : System.IO.Path.GetDirectoryName(selfTestFile);
+                string problem = window.RunSelfTest(pictures);
                 if (string.IsNullOrEmpty(problem)) problem = selfTestError ?? "";
                 exitCode = problem.Length == 0 ? 0 : 1;
                 WriteSelfTest(selfTestFile, problem.Length == 0 ? "OK: every screen opened." : "FAILED\r\n" + problem);
