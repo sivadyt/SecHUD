@@ -34,6 +34,7 @@ namespace SecHUD
             CopyCommand = new RelayCommand(o => owner.CopyCard(card));
             LookupCommand = new RelayCommand(o => owner.LookUpCard(card));
             ShowCommand = new RelayCommand(o => owner.RunCard(card, "show"));
+            ExplainCommand = new RelayCommand(o => owner.ExplainCard(card));
             ScanFileCommand = new RelayCommand(o => owner.ScanCardFile(card));
             CheckOnlineCommand = new RelayCommand(o => owner.CheckCardFileOnline(card));
         }
@@ -55,6 +56,9 @@ namespace SecHUD
         public bool HasShow { get { return Card.Show.Length > 0 && Card.Primary != "show" && Card.Secondary != "show"; } }
         /// <summary>True when the finding is about one program file, which Defender can scan and VirusTotal can look up.</summary>
         public bool HasFile { get { return Card.FilePath.Length > 0; } }
+        /// <summary>True when the placard uses a word from the glossary ("port", "signed", "router"...).</summary>
+        public bool HasWords { get { return Guide.WordsIn(Guide.CardText(Card)).Count > 0; } }
+        public ICommand ExplainCommand { get; private set; }
         public ICommand ScanFileCommand { get; private set; }
         public ICommand CheckOnlineCommand { get; private set; }
         public ICommand PrimaryCommand { get; private set; }
@@ -252,6 +256,7 @@ namespace SecHUD
                 foreach (AlertCard card in cards) Cards.Add(new CardViewModel(this, card));
             }
             HasCards = Cards.Count > 0;
+            DetectionLimited = scanned && IsDetectionLimited(lastResult.PcRows);
         }
 
         private void RebuildRecent()

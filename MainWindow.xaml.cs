@@ -30,6 +30,8 @@ namespace SecHUD
             viewModel.Confirm = AskYesNo;
             viewModel.Ask = AskFriendly;
             viewModel.PickProgram = BrowseForProgram;
+            viewModel.PickFile = BrowseForFileToScan;
+            viewModel.PickFolder = BrowseForFolderToScan;
             viewModel.RestartRequested += OnRestartRequested;
             viewModel.ShowMessage = ShowInfo;
             viewModel.Navigate = GoTo;
@@ -86,8 +88,15 @@ namespace SecHUD
                     card.CopyCommand.Execute(null);
                     card.LookupCommand.Execute(null);
                     card.CheckOnlineCommand.Execute(null);
+                    card.ExplainCommand.Execute(null);
                 }
+                viewModel.HelperReportCommand.Execute(null);
+                viewModel.FullDetectionCommand.Execute(null);
+                if (viewModel.Caught.Count == 0) return "the demo's list of what Defender caught is empty";
                 Settle();
+                NavSettings.IsChecked = true; TabIgnored.IsChecked = true; Settle();
+                Snapshot(pictureFolder, "undo", 1100);
+                GoTo("home"); Settle();
 
                 // The first-run review, opened on request in the demo, then accepted.
                 viewModel.OpenReviewCommand.Execute(null);
@@ -308,6 +317,28 @@ namespace SecHUD
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
             };
             return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        }
+
+        private string BrowseForFileToScan()
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choose the file to scan",
+                Filter = "All files (*.*)|*.*",
+                CheckFileExists = true,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+            };
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        }
+
+        private string BrowseForFolderToScan()
+        {
+            using (var dialog = new System.Windows.Forms.FolderBrowserDialog())
+            {
+                dialog.Description = "Choose the folder to scan. Everything inside it is checked.";
+                dialog.ShowNewFolderButton = false;
+                return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
+            }
         }
 
         private void ShowInfo(string text)

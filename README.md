@@ -294,6 +294,11 @@ part of Windows: **Quick scan** and **Full scan** on Home start Defender's own s
 file** has Defender check that one file, and **Check the file online** opens VirusTotal for the
 file's SHA-256 fingerprint. The file itself is never sent anywhere.
 
+**Scan a file** and **Scan a folder** check just what you pick. Under the buttons, **What
+Defender has caught** lists Defender's own records for this PC: the threat, the file, when, and
+what was done with it. SecHUD only shows this list. Removing a caught file for good, or
+restoring one, is done in Windows Security under Protection history.
+
 Defender's scanner only reports "nothing left to deal with" or "something needs attention", so
 SecHUD never claims more than that. A clean result means the file matches nothing Defender
 knows about. It is not proof that a brand new program is safe. If Defender is set to skip a
@@ -309,6 +314,17 @@ Whatever the first scan finds becomes "normal", and stays that way across restar
 It is kept in the data folder and only changes when you approve or remove something. On a new
 install, Home shows a review of that first scan before you accept it. The same review can be
 opened later from Inventory, Checks.
+
+### Help built in
+
+- **What do these words mean?** on a placard explains words like port, router and signed.
+- **Copy a report for whoever helps you** (Inventory, Checks) copies how the PC stands, with
+  your name, addresses and device IDs left out.
+- **Undo** (Settings) lists the startup items you removed and everything you ignored, each with
+  a way back.
+- **Turn on full detection** appears on Home when Windows will not let SecHUD read sign-in
+  records. It adds your account to the built-in Event Log Readers group (read access to
+  Windows' logs, nothing else), after Windows asks for permission.
 
 ### Recommended or Custom
 

@@ -81,6 +81,7 @@ static partial class Tests
             DefenderScans();
             FirstRunReview();
             VirusScansInTheWindow();
+            HelpersAndUndo();
             PlatformTests();
         }
         catch (Exception ex)
@@ -2265,6 +2266,165 @@ static partial class Tests
             try { File.Delete(scratch); } catch { }
             File.Delete(Store.ConfigPath);
             File.Delete(Store.VirusPath);
+        }
+    }
+
+    static void HelpersAndUndo()
+    {
+        // What Defender has caught.
+        Check("Defender's status numbers are named, and an unknown one is shown as a number", Defender.StatusText(3) == "Quarantined" && Defender.StatusText(4) == "Removed" && Defender.StatusText(77) == "Status 77"
+            && Defender.StatusNeedsAction(1) && Defender.StatusNeedsAction(102) && !Defender.StatusNeedsAction(3));
+        DateTime? stamp = Defender.ParseCimTime("20261209201522.000000+000");
+        Check("a Windows management time is read, with its offset", stamp.HasValue && stamp.Value.ToUniversalTime() == new DateTime(2026, 12, 9, 20, 15, 22, DateTimeKind.Utc)
+            && Defender.ParseCimTime("20261209201522.000000-360").Value.ToUniversalTime() == new DateTime(2026, 12, 10, 2, 15, 22, DateTimeKind.Utc)
+            && Defender.ParseCimTime("") == null && Defender.ParseCimTime("not a time at all") == null);
+        Check("a caught file's path is shown without Defender's prefix", Defender.ResourcePath("file:_C:\\Users\\ty\\Downloads\\bad.exe") == "C:\\Users\\ty\\Downloads\\bad.exe"
+            && Defender.ResourcePath("file:C:\\x\\y.dll") == "C:\\x\\y.dll" && Defender.ResourcePath("C:\\plain\\path.exe") == "C:\\plain\\path.exe" && Defender.ResourcePath("") == "");
+
+        Func<List<CaughtItem>> realHistory = Defender.HistoryReader;
+        Func<string> realFinder = Defender.ToolFinder;
+        Func<string, string, int, bool, ToolRun> realRunner = Defender.Runner;
+        Func<List<AvProduct>> realProducts = Defender.Products;
+        try
+        {
+            Defender.HistoryReader = () => new List<CaughtItem>
+            {
+                new CaughtItem { Threat = "Old one", When = new DateTime(2026, 11, 1), Status = "Removed" },
+                null,
+                new CaughtItem { Threat = "New one", File = "C:\\bad.exe", When = new DateTime(2026, 12, 8), Status = "Quarantined" }
+            };
+            Check("what Defender caught is listed newest first", Defender.History().Select(i => i.Threat).SequenceEqual(new[] { "New one", "Old one" }));
+            Defender.HistoryReader = () => { throw new InvalidOperationException("no access"); };
+            Check("records that cannot be read give an empty list, not an error", Defender.History().Count == 0);
+
+            // This PC in the device list.
+            var devices = new List<DeviceRecord>
+            {
+                new DeviceRecord { Mac = "AA-BB-CC-00-00-01", Ip = "192.168.1.8", Online = true },
+                new DeviceRecord { Mac = "AA-BB-CC-00-00-02", Ip = "192.168.1.9", Online = true },
+                new DeviceRecord { Mac = "AA-BB-CC-00-00-03", Ip = "192.168.1.8", Online = false }
+            };
+            Scanner.MarkSelf(devices, "192.168.1.8");
+            Check("the row with this PC's address is marked, and only while it is online", devices[0].Self && !devices[1].Self && !devices[2].Self);
+            Scanner.MarkSelf(devices, null);
+            Check("with no address of its own, nothing is marked", devices.All(d => !d.Self));
+
+            var ports = new List<PortInfo>
+            {
+                new PortInfo { Port = 135, Process = "svchost" }, new PortInfo { Port = 139, Process = "System" }, new PortInfo { Port = 445, Process = "System" },
+                new PortInfo { Port = 27036, Process = "steam" }, new PortInfo { Port = 902, Process = "vmware-authd" }, new PortInfo { Port = 50123, Process = "" }
+            };
+            List<DoorRow> own = Doors.DescribeOwn(ports, "192.168.1.8", new RouterSnapshot { Found = true });
+            Check("this PC's own doors are the complete list: explained when known, named by program when not", own.Count == 5
+                && own.Any(r => r.Name == "File and printer sharing" && r.Known) && own.Any(r => r.Name == "steam" && !r.Known && r.What.StartsWith("Opened by the program steam."))
+                && own.Any(r => r.Name == "vmware-authd") && own.Any(r => r.Name == "Port 50123" && r.What == "SecHUD has no plain description for this port."));
+
+            // Words explained.
+            var card = new AlertCard { Title = "A new program now starts with Windows", What = "It is listening on port 4444.", Why = "It is not signed.", Do = "Check your router." };
+            List<string> words = Guide.WordsIn(Guide.CardText(card)).Select(w => w.Key).ToList();
+            Check("the words on a placard that need explaining are found, whole words only", words.SequenceEqual(new[] { "port", "router", "listening", "signed" })
+                && Guide.WordsIn("An important report about transport.").Count == 0 && Guide.WordsIn("Two ports are open.").Any(w => w.Key == "port"));
+            Check("each word gets one plain sentence", Guide.ExplainWords(card).StartsWith("Port: A numbered door on a computer.") && Guide.ExplainWords(card).Contains("\n\nRouter: ")
+                && Guide.ExplainWords(new AlertCard { Title = "Nothing technical here" }) == "" && Guide.Glossary.All(g => g.Value.EndsWith(".") && g.Value.Length > 30));
+
+            // The helper report.
+            var cards = new List<AlertCard> { new AlertCard { Title = "A new device joined your network", What = "A device is connected.", Detail = "Address 192.168.1.47, device ID AA-BB-CC-00-00-02", Place = "network" } };
+            string report = Guide.HelperReport("0.9.2", cards, new[] { new CheckRow("FIREWALL", "2/3 profiles", true, false) }, new[] { new CheckRow("GATEWAY", "mac ok", false, true) },
+                "Last scan today at 3:10 PM: no threats.", "3:34 PM", "tyisa", "SIVADYT");
+            Check("the helper report says how the PC stands in plain lines", report.StartsWith("SecHUD 0.9.2 report, last full scan at 3:34 PM") && report.Contains("One thing needs you.")
+                && report.Contains("* A new device joined your network (Caution, on your network)") && report.Contains("FIREWALL: 2/3 profiles  <-- flagged") && report.Contains("GATEWAY: mac ok")
+                && report.Contains("Virus scan: Last scan today at 3:10 PM: no threats."));
+            Check("the helper report leaves out addresses and device IDs", !report.Contains("192.168.") && !report.Contains("AA-BB-CC") && report.Contains("(address hidden)")
+                && Guide.HelperReport("0.9.2", null, null, null, "", "", "", "").Contains("Nothing is flagged right now."));
+
+            Check("limited detection is recognised from the checks", MainViewModel.IsDetectionLimited(new[] { new CheckRow("FAILED LOGINS 24H", "no access", false, true) })
+                && MainViewModel.IsDetectionLimited(new[] { new CheckRow("DETECTIONS", "0 open | partial", false, true) })
+                && !MainViewModel.IsDetectionLimited(new[] { new CheckRow("FAILED LOGINS 24H", "0", false, true), new CheckRow("DETECTIONS", "0 open", false, true) }) && !MainViewModel.IsDetectionLimited(null));
+
+            // In the window.
+            File.Delete(Store.ConfigPath);
+            File.Delete(Store.VirusPath);
+            var calls = new List<string>();
+            Defender.ToolFinder = () => "C:\\Defender\\MpCmdRun.exe";
+            Defender.Products = () => new List<AvProduct>();
+            Defender.Runner = (exe, arguments, seconds, elevated) => { calls.Add(arguments); return Ran(0, "Scanning found no threats.\r\n"); };
+            Defender.HistoryReader = () => new List<CaughtItem> { new CaughtItem { Threat = "Trojan:Win32/Example", File = "C:\\bad.exe", When = DateTime.Now, StatusId = 103, Status = "Removal failed", NeedsAction = true } };
+
+            var vm = new MainViewModel();
+            var messages = new List<string>();
+            vm.ShowMessage = text => messages.Add(text);
+            var apply = typeof(MainViewModel).GetMethod("Apply", BindingFlags.NonPublic | BindingFlags.Instance);
+            ScanResult scan = SampleResult();
+            scan.Devices[0].Self = true;
+            scan.PcRows.Add(new CheckRow("FAILED LOGINS 24H", "no access", false, true));
+            apply.Invoke(vm, new object[] { scan });
+            for (int i = 0; i < 200 && !vm.HasCaught; i++) Thread.Sleep(25);
+
+            DeviceViewModel me = vm.Devices.First(d => d.IsSelf);
+            Check("this PC's row says THIS PC", me.Status == "THIS PC" && vm.Devices.Count(d => d.IsSelf) == 1 && vm.Devices.Where(d => !d.IsSelf).All(d => d.Status != "THIS PC"));
+            me.ScanPortsCommand.Execute(null);
+            Check("its door check uses Windows' own complete list and says so", me.HasDoors && me.Doors.Count == scan.Ports.Select(p => Doors.Lookup(p.Port) == null ? "p" + p.Port : Doors.Lookup(p.Port).Name).Distinct().Count()
+                && me.DoorsNote == DeviceViewModel.OwnNote && me.Doors.Any(d => d.Name == "nc"));
+
+            Check("what Defender caught is shown, with the ones that still need you marked", vm.HasCaught && vm.Caught.Count == 1 && vm.Caught[0].Threat == "Trojan:Win32/Example" && vm.Caught[0].NeedsAction && vm.Caught[0].Status == "Removal failed");
+
+            // Custom scan of a folder the user picked.
+            string folder = Path.GetTempPath().TrimEnd('\\', '/');
+            vm.PickFolder = () => folder;
+            vm.PickFile = () => null;
+            vm.ScanFileCommand.Execute(null);
+            Check("cancelling the picker starts nothing", calls.Count == 0 && !vm.VirusBusy);
+            vm.ScanFolderCommand.Execute(null);
+            for (int i = 0; i < 200 && (vm.VirusBusy || calls.Count == 0); i++) Thread.Sleep(25);
+            Check("a custom scan checks just the folder that was picked", calls.Count == 1 && calls[0] == "-Scan -ScanType 3 -File \"" + folder + "\"" && messages.Any(m => m.Contains("found no threats")));
+
+            // Words, the helper report, full detection.
+            messages.Clear();
+            CardViewModel portCard = vm.Cards.First(c => c.Card.Kind == "port");
+            Check("a placard that uses such words offers to explain them", portCard.HasWords);
+            portCard.ExplainCommand.Execute(null);
+            Check("the explanation is shown in plain sentences", messages.Count == 1 && messages[0].Contains("Port: A numbered door"));
+
+            string copied = null;
+            vm.CopyToClipboard = text => copied = text;
+            vm.HelperReportCommand.Execute(null);
+            Check("the helper report is copied from the current state", copied != null && copied.StartsWith("SecHUD ") && copied.Contains("things need you.") && copied.Contains("Checks on this PC:") && vm.FooterNote.StartsWith("Report copied"));
+
+            messages.Clear();
+            int granted = 0; string asked = null;
+            vm.SecurityLogGranter = () => { granted++; return ""; };
+            Check("Home offers full detection while sign-in records are out of reach", vm.DetectionLimited);
+            vm.Ask = question => { asked = question; return false; };
+            vm.FullDetectionCommand.Execute(null);
+            Check("full detection explains what it changes and does nothing on no", asked != null && asked.Contains("Event Log Readers") && asked.Contains("nothing else") && granted == 0);
+            vm.Ask = question => true;
+            vm.FullDetectionCommand.Execute(null);
+            for (int i = 0; i < 200 && messages.Count == 0; i++) Thread.Sleep(25);
+            Check("on yes the permission is granted once and the user is told to sign in again", granted == 1 && messages.Count == 1 && messages[0].StartsWith("Done.") && messages[0].Contains("Sign out and back in"));
+            messages.Clear();
+            vm.SecurityLogGranter = () => "Windows was not given permission, so nothing was changed.";
+            vm.FullDetectionCommand.Execute(null);
+            for (int i = 0; i < 200 && messages.Count == 0; i++) Thread.Sleep(25);
+            Check("when Windows refuses, that is what is said", messages.Count == 1 && messages[0].StartsWith("Full detection was not turned on.") && messages[0].Contains("nothing was changed"));
+
+            ScanResult fine = SampleResult();
+            apply.Invoke(vm, new object[] { fine });
+            Check("with the sign-in log readable the offer goes away", !vm.DetectionLimited);
+            Check("the Undo screen knows when nothing was removed", vm.NothingRemoved == (vm.Removed.Count == 0));
+        }
+        finally
+        {
+            Defender.HistoryReader = realHistory; Defender.ToolFinder = realFinder; Defender.Runner = realRunner; Defender.Products = realProducts;
+            File.Delete(Store.ConfigPath);
+            File.Delete(Store.VirusPath);
+        }
+
+        // On Windows, ask the real Defender for its records. Usually empty, but the question itself must work.
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            List<CaughtItem> real = Defender.History();
+            Console.WriteLine("INFO  real Defender records read: " + real.Count + (real.Count > 0 ? " | newest: " + real[0].Threat + " | " + real[0].Status + " | " + real[0].File : ""));
+            Check("reading Defender's real records never throws", real != null);
         }
     }
 

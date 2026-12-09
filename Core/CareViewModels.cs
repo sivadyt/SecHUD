@@ -19,6 +19,16 @@ namespace SecHUD
         [DataMember(Name = "summary")] public string Summary { get; set; }
     }
 
+    /// <summary>One line of "What Defender has caught".</summary>
+    public class CaughtViewModel
+    {
+        public string Threat { get; set; }
+        public string File { get; set; }
+        public string WhenText { get; set; }
+        public string Status { get; set; }
+        public bool NeedsAction { get; set; }
+    }
+
     /// <summary>One "worth a look" line in the first-run review.</summary>
     public class ReviewItemViewModel
     {
@@ -41,11 +51,37 @@ namespace SecHUD
         public ICommand QuickVirusScanCommand { get; private set; }
         public ICommand FullVirusScanCommand { get; private set; }
         public ICommand StopVirusScanCommand { get; private set; }
+        public ICommand ScanFileCommand { get; private set; }
+        public ICommand ScanFolderCommand { get; private set; }
+        public ICommand OpenSecurityCommand { get; private set; }
+        public ICommand HelperReportCommand { get; private set; }
+        public ICommand FullDetectionCommand { get; private set; }
         public ICommand ConfirmReviewCommand { get; private set; }
         public ICommand OpenReviewCommand { get; private set; }
 
         public ObservableCollection<string> ReviewLines { get; private set; }
         public ObservableCollection<ReviewItemViewModel> ReviewItems { get; private set; }
+
+        /// <summary>What Defender has caught on this PC, newest first, from Defender's own records.</summary>
+        public ObservableCollection<CaughtViewModel> Caught { get; private set; }
+        public bool HasCaught { get { return Caught.Count > 0; } }
+        /// <summary>For the Undo screen: true when the list of removed startup items is empty.</summary>
+        public bool NothingRemoved { get { return Removed.Count == 0; } }
+        private bool caughtLoaded;
+
+        /// <summary>Set by the window: lets the user pick a file, or a folder, for a custom scan. Null or "" when they cancel.</summary>
+        public Func<string> PickFile { get; set; }
+        public Func<string> PickFolder { get; set; }
+
+        /// <summary>
+        /// Adds this user to the Windows group that may read the Security log. Returns "" when it
+        /// worked, otherwise what went wrong. Replaceable so tests never change the PC.
+        /// </summary>
+        public Func<string> SecurityLogGranter = GrantSecurityLog;
+
+        private bool detectionLimited;
+        /// <summary>True when Windows will not let SecHUD read sign-in records, so some detections cannot run.</summary>
+        public bool DetectionLimited { get { return detectionLimited; } private set { Set(ref detectionLimited, value); } }
 
         /// <summary>Works out what Windows knows about a startup item. Replaceable so tests do not read real files.</summary>
         public Func<AutorunItem, TrustNote> ReviewTrust = Trust.Describe;
@@ -65,6 +101,12 @@ namespace SecHUD
             QuickVirusScanCommand = new RelayCommand(o => RunVirusScan("quick", ""));
             FullVirusScanCommand = new RelayCommand(o => RunVirusScan("full", ""));
             StopVirusScanCommand = new RelayCommand(o => StopVirusScan());
+            Caught = new ObservableCollection<CaughtViewModel>();
+            ScanFileCommand = new RelayCommand(o => CustomScan(PickFile));
+            ScanFolderCommand = new RelayCommand(o => CustomScan(PickFolder));
+            OpenSecurityCommand = new RelayCommand(o => OpenPage("windowsdefender:"));
+            HelperReportCommand = new RelayCommand(o => CopyHelperReport());
+            FullDetectionCommand = new RelayCommand(o => TurnOnFullDetection());
             ConfirmReviewCommand = new RelayCommand(o => ConfirmReview());
             OpenReviewCommand = new RelayCommand(o => { StartReview(); Go("home"); });
 
@@ -117,7 +159,7 @@ namespace SecHUD
                         Summary = "Demo: no real scan was run. A real " + (kind == "file" ? "file scan" : kind + " scan") + " reports its result here."
                     };
                 }
-                else if (kind == "file" && !File.Exists(path))
+                else if (kind == "file" && !File.Exists(path) && !Directory.Exists(path))
                 {
                     result = new VirusScanResult
                     {
@@ -148,6 +190,7 @@ namespace SecHUD
                 result = new VirusScanResult { Kind = kind, Target = path ?? "", Outcome = Defender.Failed, Summary = "The scan was stopped before it finished." };
             try { FinishVirusScan(result); }
             finally { VirusBusy = false; } // last, so the result is on screen before the buttons come back
+            RefreshCaught(); // a scan may have added to what Defender has caught
         }
 
         private void FinishVirusScan(VirusScanResult result)
@@ -181,6 +224,155 @@ namespace SecHUD
             if (demoMode) return;
             try { await Task.Run(() => Defender.Cancel(false)); }
             catch (Exception ex) { Store.LogError("stop virus scan", ex); }
+        }
+
+        /// <summary>Custom scan: the user picks one file or one folder, and Defender checks just that.</summary>
+        private void CustomScan(Func<string> picker)
+        {
+            if (picker == null) return;
+            string path = demoMode ? @"C:\Users\you\Downloads" : picker();
+            if (string.IsNullOrEmpty(path)) return;
+            RunVirusScan("file", path);
+        }
+
+        /// <summary>Reads Defender's own list of what it has caught. Quiet when there is nothing, or it cannot be read.</summary>
+        public async void RefreshCaught()
+        {
+            if (Caught == null) return;
+            caughtLoaded = true;
+            try
+            {
+                List<CaughtItem> items;
+                if (demoMode)
+                {
+                    items = new List<CaughtItem>
+                    {
+                        new CaughtItem { Threat = "Trojan:Win32/Example.A", File = @"C:\Users\you\Downloads\free-game-setup.exe", When = DateTime.Now.AddDays(-3), Status = Defender.StatusText(3) },
+                        new CaughtItem { Threat = "PUA:Win32/ExampleToolbar", File = @"C:\Users\you\Downloads\converter.exe", When = DateTime.Now.AddDays(-20), Status = Defender.StatusText(4) }
+                    };
+                }
+                else items = await Task.Run(() => Defender.History());
+
+                DateTime now = DateTime.Now;
+                Caught.Clear();
+                foreach (CaughtItem item in items.Take(20))
+                {
+                    Caught.Add(new CaughtViewModel
+                    {
+                        Threat = item.Threat ?? "", File = item.File ?? "", Status = item.Status ?? "", NeedsAction = item.NeedsAction,
+                        WhenText = item.When.HasValue ? FriendlyTime(item.When.Value.ToString("s"), now) : ""
+                    });
+                }
+                Raise("HasCaught");
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("defender history", ex);
+            }
+        }
+
+        // ---- words, the helper report, full detection ----
+
+        internal void ExplainCard(AlertCard card)
+        {
+            string text = Guide.ExplainWords(card);
+            if (text.Length > 0 && ShowMessage != null) ShowMessage(text);
+        }
+
+        /// <summary>Copies a plain account of how this PC stands, for whoever helps with it. Private details are left out.</summary>
+        private void CopyHelperReport()
+        {
+            try
+            {
+                string report = Guide.HelperReport(Updater.CurrentVersion.ToString(3), Guide.BuildCards(CollectFacts()),
+                    lastResult == null ? null : lastResult.PcRows, lastResult == null ? null : lastResult.NetRows,
+                    VirusStatus, lastFullText, Environment.UserName, Environment.MachineName);
+                Action<string> handler = CopyToClipboard;
+                if (handler != null) handler(report);
+                FooterNote = "Report copied, with your name, addresses and device IDs left out. Paste it into a message to whoever helps you.";
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("helper report", ex);
+                FooterNote = "Could not copy the report: " + ex.Message;
+            }
+        }
+
+        public static bool IsDetectionLimited(IEnumerable<CheckRow> pcRows)
+        {
+            foreach (CheckRow row in pcRows ?? new CheckRow[0])
+            {
+                if (row == null) continue;
+                string label = (row.Label ?? "").ToUpperInvariant();
+                string value = (row.Value ?? "").ToLowerInvariant();
+                if (label.StartsWith("FAILED LOGINS", StringComparison.Ordinal) && value == "no access") return true;
+                if (label == "DETECTIONS" && value.EndsWith("partial", StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// One-click full detection. Windows keeps sign-in records in its Security log, which an
+        /// ordinary program may not read. Adding this user to the built-in "Event Log Readers" group
+        /// gives read access to the logs and nothing else. It needs the user's permission once.
+        /// </summary>
+        private async void TurnOnFullDetection()
+        {
+            string question = "Turn on full detection?\n\n"
+                + "Windows keeps sign-in attempts in its Security log, which SecHUD may not read yet. To allow it, your Windows account is added to the built-in "
+                + "group \"Event Log Readers\". That gives permission to read Windows' logs and nothing else.\n\n"
+                + "Windows will ask for permission. After that, sign out and back in (or restart) for it to take effect.";
+            if (Ask == null || !Ask(question)) return;
+            if (demoMode) { FooterNote = DemoNote; return; }
+            try
+            {
+                Func<string> granter = SecurityLogGranter;
+                string problem = await Task.Run(() => granter()) ?? "";
+                if (problem.Length == 0)
+                {
+                    AddEvents(new List<EventEntry> { new EventEntry { Ts = DateTime.Now.ToString("s"), Type = "settings", Severity = "info", Msg = "full detection turned on: this account may now read the Windows Security log" } });
+                    if (ShowMessage != null) ShowMessage("Done. Windows applies this the next time you sign in.\n\nSign out and back in, or restart the PC, and SecHUD will be able to see sign-in attempts too.");
+                }
+                else if (ShowMessage != null) ShowMessage("Full detection was not turned on.\n\n" + problem);
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("full detection", ex);
+                if (ShowMessage != null) ShowMessage("Full detection was not turned on.\n\n" + ex.Message);
+            }
+        }
+
+        private static string GrantSecurityLog()
+        {
+            try
+            {
+                // The group is found by its fixed ID, because its name is translated on non-English Windows.
+                string full = new System.Security.Principal.SecurityIdentifier("S-1-5-32-573").Translate(typeof(System.Security.Principal.NTAccount)).Value;
+                string group = full.Contains("\\") ? full.Substring(full.LastIndexOf('\\') + 1) : full;
+                string user = Environment.UserDomainName + "\\" + Environment.UserName;
+                var start = new System.Diagnostics.ProcessStartInfo("net.exe", "localgroup \"" + group + "\" \"" + user + "\" /add")
+                {
+                    UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(start))
+                {
+                    if (process == null) return "Windows did not start the command.";
+                    if (!process.WaitForExit(60000)) return "Windows did not finish the change in time.";
+                    // 0: added. 2: Windows refused, which here almost always means the account is in the group already.
+                    if (process.ExitCode == 0) return "";
+                    return process.ExitCode == 2
+                        ? "Windows reports the account could not be added. If it is in the group already, signing out and back in is all that is missing."
+                        : "Windows reported error " + process.ExitCode + ".";
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                return ex.NativeErrorCode == 1223 ? "Windows was not given permission, so nothing was changed." : ex.Message;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
         }
 
         internal void ScanCardFile(AlertCard card)

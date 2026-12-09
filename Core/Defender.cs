@@ -45,6 +45,19 @@ namespace SecHUD
         public string Advice { get; set; }
     }
 
+    /// <summary>One thing Defender has caught on this PC, from its own records.</summary>
+    public class CaughtItem
+    {
+        public string Threat { get; set; }
+        public string File { get; set; }
+        public DateTime? When { get; set; }
+        public int StatusId { get; set; }
+        /// <summary>What Defender did with it, in a word or two: "Quarantined", "Removed", "Allowed"...</summary>
+        public string Status { get; set; }
+        /// <summary>True when it is still there to deal with: detected but not cleaned, or the clean-up failed.</summary>
+        public bool NeedsAction { get; set; }
+    }
+
     /// <summary>
     /// Virus scanning with Microsoft Defender, the antivirus that is part of Windows. SecHUD has no
     /// detection engine of its own: it starts Defender's own command-line scanner (MpCmdRun.exe)
@@ -71,6 +84,109 @@ namespace SecHUD
         /// <summary>Runs the scanner: (exe, arguments, timeout in seconds, elevated) gives the run.</summary>
         public static Func<string, string, int, bool, ToolRun> Runner = RunTool;
         public static Func<List<AvProduct>> Products = Antivirus.Query;
+        /// <summary>Reads Defender's list of detections. Replaceable so tests do not need Windows.</summary>
+        public static Func<List<CaughtItem>> HistoryReader = ReadHistory;
+
+        /// <summary>
+        /// What Defender did with a detection, from its status number. The numbers are Defender's own
+        /// (ThreatStatusID). One that is not in this list is shown as its number, never guessed.
+        /// </summary>
+        public static string StatusText(int id)
+        {
+            switch (id)
+            {
+                case 1: return "Detected";
+                case 2: return "Cleaned";
+                case 3: return "Quarantined";
+                case 4: return "Removed";
+                case 5: return "Allowed";
+                case 6: return "Blocked";
+                case 102: return "Quarantine failed";
+                case 103: return "Removal failed";
+                case 104: return "Allow failed";
+                case 105: return "Abandoned";
+                case 107: return "Blocking failed";
+                default: return "Status " + id;
+            }
+        }
+
+        public static bool StatusNeedsAction(int id)
+        {
+            return id == 1 || id == 102 || id == 103 || id == 107;
+        }
+
+        /// <summary>"20261209201522.000000+000" (how Windows management writes a time, offset in minutes) as local time.</summary>
+        public static DateTime? ParseCimTime(string text)
+        {
+            text = (text ?? "").Trim();
+            DateTime stamp;
+            if (text.Length < 14 || !DateTime.TryParseExact(text.Substring(0, 14), "yyyyMMddHHmmss",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out stamp)) return null;
+            int offset = 0;
+            if (text.Length >= 25) int.TryParse(text.Substring(21, 4), out offset);
+            return DateTime.SpecifyKind(stamp.AddMinutes(-offset), DateTimeKind.Utc).ToLocalTime();
+        }
+
+        /// <summary>"file:_C:\\Users\\x\\bad.exe" and "file:C:\\x" become the plain path. Other kinds of resource are left as they are.</summary>
+        public static string ResourcePath(string resource)
+        {
+            resource = (resource ?? "").Trim();
+            int cut = resource.IndexOf(':');
+            if (cut <= 1 || cut == resource.Length - 1) return resource; // "C:\\x" or nothing to strip
+            string kind = resource.Substring(0, cut);
+            string rest = resource.Substring(cut + 1).TrimStart('_');
+            return kind.All(char.IsLetter) && kind.Length > 1 ? rest : resource;
+        }
+
+        /// <summary>Newest first. Empty when Defender has caught nothing, or its records cannot be read.</summary>
+        public static List<CaughtItem> History()
+        {
+            try
+            {
+                return (HistoryReader() ?? new List<CaughtItem>()).Where(i => i != null)
+                    .OrderByDescending(i => i.When ?? DateTime.MinValue).ToList();
+            }
+            catch
+            {
+                return new List<CaughtItem>();
+            }
+        }
+
+        private const string DefenderScope = @"root\Microsoft\Windows\Defender";
+
+        private static List<CaughtItem> ReadHistory()
+        {
+            var names = new Dictionary<string, string>();
+            using (var threats = new System.Management.ManagementObjectSearcher(DefenderScope, "SELECT ThreatID, ThreatName FROM MSFT_MpThreat"))
+            {
+                foreach (System.Management.ManagementBaseObject threat in threats.Get())
+                    names[Convert.ToString(threat["ThreatID"])] = Convert.ToString(threat["ThreatName"]);
+            }
+
+            var items = new List<CaughtItem>();
+            using (var detections = new System.Management.ManagementObjectSearcher(DefenderScope,
+                "SELECT ThreatID, ThreatStatusID, InitialDetectionTime, Resources FROM MSFT_MpThreatDetection"))
+            {
+                foreach (System.Management.ManagementBaseObject detection in detections.Get())
+                {
+                    string id = Convert.ToString(detection["ThreatID"]);
+                    string name;
+                    int status;
+                    int.TryParse(Convert.ToString(detection["ThreatStatusID"]), out status);
+                    var resources = detection["Resources"] as string[];
+                    items.Add(new CaughtItem
+                    {
+                        Threat = names.TryGetValue(id, out name) && !string.IsNullOrEmpty(name) ? name : "Threat " + id,
+                        File = resources != null && resources.Length > 0 ? ResourcePath(resources[0]) : "",
+                        When = ParseCimTime(Convert.ToString(detection["InitialDetectionTime"])),
+                        StatusId = status,
+                        Status = StatusText(status),
+                        NeedsAction = StatusNeedsAction(status)
+                    });
+                }
+            }
+            return items;
+        }
 
         /// <summary>
         /// The newest copy of the scanner. Defender updates itself into a versioned Platform folder,

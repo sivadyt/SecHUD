@@ -192,6 +192,8 @@
                                                         <Button Style="{StaticResource TextLinkButton}" Content="Look it up online" Command="{Binding LookupCommand}" Margin="0,0,22,0"
                                                                 ToolTip="Opens a web search for the program or feature name only."
                                                                 Visibility="{Binding HasLookup, Converter={StaticResource BoolToVis}}"/>
+                                                        <Button Style="{StaticResource TextLinkButton}" Content="What do these words mean?" Command="{Binding ExplainCommand}" Margin="0,0,22,0"
+                                                                Visibility="{Binding HasWords, Converter={StaticResource BoolToVis}}"/>
                                                         <Button Style="{StaticResource TextLinkButton}" Content="Scan this file" Command="{Binding ScanFileCommand}" Margin="0,0,22,0"
                                                                 ToolTip="Has Microsoft Defender, the antivirus built into Windows, check this one program file."
                                                                 Visibility="{Binding HasFile, Converter={StaticResource BoolToVis}}"/>
@@ -238,9 +240,56 @@
                                         Visibility="{Binding VirusBusy, Converter={StaticResource BoolToVis}}"/>
                                 <Button Style="{StaticResource OutlineButton}" Content="Quick scan" Command="{Binding QuickVirusScanCommand}" IsEnabled="{Binding CanVirusScan}" Margin="0,0,10,0"
                                         ToolTip="Checks the places where viruses usually hide. A few minutes."/>
-                                <Button Style="{StaticResource OutlineButton}" Content="Full scan" Command="{Binding FullVirusScanCommand}" IsEnabled="{Binding CanVirusScan}"
+                                <Button Style="{StaticResource OutlineButton}" Content="Full scan" Command="{Binding FullVirusScanCommand}" IsEnabled="{Binding CanVirusScan}" Margin="0,0,10,0"
                                         ToolTip="Checks every file on this PC. An hour or more."/>
+                                <Button Style="{StaticResource OutlineButton}" Content="Scan a file" Command="{Binding ScanFileCommand}" IsEnabled="{Binding CanVirusScan}" Margin="0,0,10,0"
+                                        ToolTip="Pick one file, such as something you just downloaded, and have it checked."/>
+                                <Button Style="{StaticResource OutlineButton}" Content="Scan a folder" Command="{Binding ScanFolderCommand}" IsEnabled="{Binding CanVirusScan}"
+                                        ToolTip="Pick one folder, such as Downloads or a USB stick, and have everything in it checked."/>
                             </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- What Defender has caught, from Defender's own records. Shown only when there is something. -->
+                    <StackPanel Margin="0,14,0,0" Visibility="{Binding HasCaught, Converter={StaticResource BoolToVis}}">
+                        <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Left" Text="What Defender has caught" Foreground="White" FontSize="16" FontWeight="SemiBold"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource TextLinkButton}" Content="Open Windows Security" Command="{Binding OpenSecurityCommand}"
+                                    ToolTip="Protection history in Windows Security is where a caught file can be removed for good, or restored."/>
+                        </DockPanel>
+                        <ItemsControl ItemsSource="{Binding Caught}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,7">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding WhenText}" Style="{StaticResource SoftText}" FontSize="15"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Threat}" Style="{StaticResource BodyText}" Margin="0,0,16,0"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding File}" Style="{StaticResource SoftText}" FontSize="15" Margin="0,0,16,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding File}"/>
+                                            <TextBlock x:Name="State" Grid.Column="3" Text="{Binding Status}" Foreground="{StaticResource CyanBrush}" FontSize="15" FontWeight="SemiBold"/>
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding NeedsAction}" Value="True">
+                                            <Setter TargetName="State" Property="Foreground" Value="{StaticResource RedTextBrush}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Full detection: offered only while Windows keeps sign-in records out of reach -->
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0"
+                            Visibility="{Binding DetectionLimited, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                <TextBlock Text="SecHUD cannot see sign-in attempts yet" Style="{StaticResource SectionHead}"/>
+                                <TextBlock Style="{StaticResource SoftText}" FontSize="15" Margin="0,2,0,0"
+                                           Text="Windows keeps those in a log that needs one extra permission. Without it, password guessing and some other break-in signs go unnoticed."/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Style="{StaticResource PlateButton}" Background="{StaticResource PlateCyanBrush}" Content="Turn on full detection" Command="{Binding FullDetectionCommand}" VerticalAlignment="Center"/>
                         </Grid>
                     </Border>
 
@@ -475,7 +524,7 @@
                                                 <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="6" Margin="0,0,10,12" Visibility="{Binding HasOpenPorts, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock Text="{Binding OpenPorts}" Style="{StaticResource HintText}" Foreground="{StaticResource CyanBrush}" FontSize="13" Margin="0"/>
                                                     <TextBlock Style="{StaticResource HintText}" Margin="0,2,0,0" Visibility="{Binding HasDoors, Converter={StaticResource BoolToVis}}"
-                                                               Text="Checked from the outside, by trying the most common ports. It is not a full list: this device may have others open. Ports that do the same job count as one door."/>
+                                                               Text="{Binding DoorsNote}"/>
                                                     <!-- Each open door on this device: what it is for, who can reach it, and whether to keep it -->
                                                     <ItemsControl ItemsSource="{Binding Doors}" Margin="0,4,0,0">
                                                         <ItemsControl.ItemTemplate>
@@ -711,6 +760,8 @@
                         <StackPanel>
                             <TextBlock Text="{Binding LastScan}" Style="{StaticResource HeaderText}"/>
                             <TextBlock Text="{Binding Ticker}" Style="{StaticResource TickerText}" Margin="0,2,0,6"/>
+                            <Button Style="{StaticResource TextLinkButton}" Content="Copy a report for whoever helps you" Command="{Binding HelperReportCommand}" HorizontalAlignment="Left"
+                                    ToolTip="Copies a plain account of how this PC stands. Your name, addresses and device IDs are left out."/>
                             <Button Style="{StaticResource TextLinkButton}" Content="Review what SecHUD treats as normal" Command="{Binding OpenReviewCommand}" HorizontalAlignment="Left" Margin="0,0,0,12"
                                     ToolTip="Shows the totals from the last scan and anything in them that is worth a second look."/>
                             <Grid>
@@ -736,7 +787,7 @@
                 </Grid.RowDefinitions>
                 <StackPanel Grid.Row="0" Orientation="Horizontal">
                     <RadioButton x:Name="TabSetup" GroupName="SetTabs" IsChecked="True" Style="{StaticResource TabButton}" Content="SETUP"/>
-                    <RadioButton x:Name="TabIgnored" GroupName="SetTabs" Style="{StaticResource TabButton}" Content="IGNORED PROGRAMS"/>
+                    <RadioButton x:Name="TabIgnored" GroupName="SetTabs" Style="{StaticResource TabButton}" Content="UNDO" ToolTip="Put back what you removed, and stop ignoring what you ignored"/>
                 </StackPanel>
 
                 <!-- Setup -->
@@ -921,6 +972,31 @@
                 <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsChecked, ElementName=TabIgnored, Converter={StaticResource BoolToVis}}">
                     <StackPanel Margin="0,0,16,20" MaxWidth="900" HorizontalAlignment="Left">
+                        <TextBlock Text="Changed your mind?" Style="{StaticResource Headline}" FontSize="40"/>
+                        <TextBlock Style="{StaticResource LeadText}" Margin="0,4,0,18" Text="Everything you removed or told SecHUD to ignore is listed here, and each one can be taken back."/>
+
+                        <TextBlock Text="Removed from Windows" Style="{StaticResource SectionHead}"/>
+                        <TextBlock Style="{StaticResource SoftText}" Margin="0,2,0,6" Text="Startup items you removed. Restore puts one back exactly as it was."/>
+                        <TextBlock Style="{StaticResource SoftText}" Foreground="{StaticResource CyanBrush}" Text="Nothing has been removed." Visibility="{Binding NothingRemoved, Converter={StaticResource BoolToVis}}"/>
+                        <ItemsControl ItemsSource="{Binding Removed}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
+                                        <Grid MinHeight="34">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="84"/><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding Time}" Style="{StaticResource CellText}" Foreground="{StaticResource MutedBrush}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Kind}" Style="{StaticResource CellText}" Foreground="{StaticResource CyanBrush}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Name}" Style="{StaticResource CellText}" Margin="0,0,14,0" ToolTip="{Binding Name}"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Command}" Style="{StaticResource CellText}" Foreground="{StaticResource MutedBrush}" Margin="0,0,14,0" ToolTip="{Binding Command}"/>
+                                            <Button Grid.Column="4" Style="{StaticResource SmallButton}" Content="RESTORE" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" Command="{Binding RestoreCommand}" ToolTip="Put this startup item back into Windows exactly as it was. You are asked first."/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource SoftText}" Margin="0,10,0,22"
+                                   Text="A port closed on the router cannot be reopened from here: the program that wanted it opens it again by itself the next time it needs it. A file Defender caught is restored from Windows Security, Protection history."/>
+
                                 <TextBlock Text="IGNORED PROGRAMS" Style="{StaticResource SectionTitle}"/>
                                 <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,10" Text="Some programs, such as a media server or a game launcher, open different ports every time they run, so approving ports one at a time never ends. Ignore the program and none of its ports are flagged again. Only the exact file is ignored: a program with the same name in another folder is still flagged. These take effect straight away, with no need to press Save."/>
 

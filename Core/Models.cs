@@ -268,6 +268,9 @@ namespace SecHUD
 
         /// <summary>True for an unapproved device with a private address while guest handling is on. Not saved.</summary>
         [IgnoreDataMember] public bool Guest { get; set; }
+
+        /// <summary>True for the row that is the PC SecHUD runs on. Worked out on every scan, never stored.</summary>
+        [IgnoreDataMember] public bool Self { get; set; }
     }
 
     /// <summary>One line of events.log.</summary>

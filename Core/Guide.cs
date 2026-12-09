@@ -198,6 +198,26 @@ namespace SecHUD
             return rows.OrderBy(rank).ThenBy(r => r.Ports.Min()).ToList();
         }
 
+        /// <summary>
+        /// The doors of the PC SecHUD runs on. Windows itself gives the list, so it is complete: ports
+        /// that are in the built-in list are explained, and the rest are shown with the program that
+        /// opened them.
+        /// </summary>
+        public static List<DoorRow> DescribeOwn(IEnumerable<PortInfo> ports, string ownIp, RouterSnapshot router)
+        {
+            List<PortInfo> list = (ports ?? new List<PortInfo>()).Where(p => p != null).OrderBy(p => p.Port).ToList();
+            List<DoorRow> rows = Describe(list.Select(p => new PortHit { Port = p.Port, Service = p.Process ?? "" }), ownIp, router);
+            foreach (DoorRow row in rows.Where(r => !r.Known))
+            {
+                PortInfo port = list.FirstOrDefault(p => p.Port == row.Ports[0]);
+                string program = port == null || string.IsNullOrWhiteSpace(port.Process) ? "" : port.Process.Trim();
+                row.Name = program.Length > 0 ? program : "Port " + row.Ports[0];
+                row.What = (program.Length > 0 ? "Opened by the program " + program + ". " : "") + "SecHUD has no plain description for this port.";
+                row.HowTo = "Close or uninstall the program that opened it, if you do not use it.";
+            }
+            return rows;
+        }
+
         public static string Summary(List<DoorRow> rows)
         {
             if (rows == null || rows.Count == 0) return "No common doors are open on this device.";
@@ -915,6 +935,83 @@ namespace SecHUD
         private static string Count(int n, string one, string many)
         {
             return n + " " + (n == 1 ? one : many);
+        }
+
+        // ---- words explained ----
+
+        /// <summary>The words a placard can use that not everyone knows, each with one plain sentence.</summary>
+        public static readonly KeyValuePair<string, string>[] Glossary =
+        {
+            new KeyValuePair<string, string>("port", "A numbered door on a computer. A program opens one so other devices can talk to it."),
+            new KeyValuePair<string, string>("router", "The box from your internet provider, or one you bought, that connects your home to the internet and hands out Wi-Fi."),
+            new KeyValuePair<string, string>("listening", "Waiting for other devices to connect. A program that is listening on a port has that door open."),
+            new KeyValuePair<string, string>("signed", "Stamped by its maker with a digital signature that Windows can check. Unsigned does not mean bad, but nobody is vouching for it."),
+            new KeyValuePair<string, string>("temp folder", "A scratch folder for short-lived files. Programs installed on purpose do not normally live there."),
+            new KeyValuePair<string, string>("registry", "The settings database inside Windows. One part of it lists what starts with Windows."),
+            new KeyValuePair<string, string>("service", "A program Windows runs in the background, with no window, often from the moment the PC starts."),
+            new KeyValuePair<string, string>("scheduled task", "Something Windows runs by itself at a set time or when you sign in."),
+            new KeyValuePair<string, string>("hardware address", "A device's built-in ID on the network, also called a MAC address. SecHUD uses it to tell devices apart."),
+            new KeyValuePair<string, string>("firewall", "The part of Windows that decides which outside connections may reach programs on this PC."),
+            new KeyValuePair<string, string>("DNS", "The phone book of the internet: it turns a website's name into the address your PC connects to."),
+            new KeyValuePair<string, string>("access point", "A device that sends out Wi-Fi. Your router is one, and so is a mesh point or extender."),
+            new KeyValuePair<string, string>("Remote Desktop", "A Windows feature that lets someone use this PC from another computer."),
+            new KeyValuePair<string, string>("ATT&CK", "A public catalogue of the techniques attackers use. The code after it names the technique this matched."),
+            new KeyValuePair<string, string>("quarantine", "Where an antivirus locks a bad file away so it cannot run. It is not deleted, but it is harmless there.")
+        };
+
+        /// <summary>The glossary words that appear in a text, in glossary order, each with its meaning.</summary>
+        public static List<KeyValuePair<string, string>> WordsIn(string text)
+        {
+            text = text ?? "";
+            return Glossary.Where(entry => Regex.IsMatch(text, @"(?<![A-Za-z])" + Regex.Escape(entry.Key) + @"(?:s|ed)?(?![A-Za-z])", RegexOptions.IgnoreCase)).ToList();
+        }
+
+        public static string CardText(AlertCard card)
+        {
+            return card == null ? "" : string.Join(" ", new[] { card.Title, card.What, card.Why, card.Do });
+        }
+
+        /// <summary>What "What do these words mean?" shows for a placard. Empty when it uses none of them.</summary>
+        public static string ExplainWords(AlertCard card)
+        {
+            List<KeyValuePair<string, string>> words = WordsIn(CardText(card));
+            return string.Join("\n\n", words.Select(w => char.ToUpperInvariant(w.Key[0]) + w.Key.Substring(1) + ": " + w.Value));
+        }
+
+        // ---- the helper report ----
+
+        /// <summary>
+        /// A short account of how this PC stands, to paste to whoever helps with it. Like Copy this
+        /// alert, it leaves out the user name, the PC name, network addresses and device IDs.
+        /// </summary>
+        public static string HelperReport(string version, List<AlertCard> cards, IEnumerable<CheckRow> pcRows, IEnumerable<CheckRow> netRows,
+            string virusStatus, string lastScan, string userName, string machineName)
+        {
+            cards = cards ?? new List<AlertCard>();
+            var text = new StringBuilder();
+            text.AppendLine("SecHUD " + version + " report" + (string.IsNullOrEmpty(lastScan) ? "" : ", last full scan at " + lastScan));
+            text.AppendLine();
+            text.AppendLine(cards.Count == 0 ? "Nothing is flagged right now." : Headline(cards.Count, true));
+            foreach (AlertCard card in cards)
+            {
+                text.AppendLine();
+                text.AppendLine("* " + card.Title + " (" + card.Tag + ")");
+                text.AppendLine("  " + card.What);
+                if (!string.IsNullOrWhiteSpace(card.Detail)) text.AppendLine("  Details: " + card.Detail);
+            }
+            text.AppendLine();
+            text.AppendLine("Checks on this PC:");
+            foreach (CheckRow row in (pcRows ?? new CheckRow[0]).Where(r => r != null))
+                text.AppendLine("  " + row.Label + ": " + row.Value + (row.IsAlert ? "  <-- flagged" : ""));
+            text.AppendLine("Checks on the network:");
+            foreach (CheckRow row in (netRows ?? new CheckRow[0]).Where(r => r != null))
+                text.AppendLine("  " + row.Label + ": " + row.Value + (row.IsAlert ? "  <-- flagged" : ""));
+            if (!string.IsNullOrWhiteSpace(virusStatus))
+            {
+                text.AppendLine();
+                text.AppendLine("Virus scan: " + virusStatus);
+            }
+            return Scrub(text.ToString().TrimEnd(), userName, machineName);
         }
 
         // ---- words ----

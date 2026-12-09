@@ -223,6 +223,7 @@ namespace SecHUD
                     gatewayMac = facts.Found.Where(p => p.Value == gatewayIp).Select(p => p.Key).FirstOrDefault();
 
                 CheckRow lanRow = EvaluateLan(config, facts.Found, ownIp, gatewayIp, approve, events, now, out devices);
+                MarkSelf(devices, ownIp);
 
                 string trustedGateway = state.GatewayMac;
                 bool gatewayChanged;
@@ -996,6 +997,14 @@ namespace SecHUD
             public IPAddress Gateway;
             public string Mac;
             public string Dns;
+        }
+
+        /// <summary>Marks the row that is this PC, so the list can say so and nobody has to guess from a name.</summary>
+        public static void MarkSelf(List<DeviceRecord> devices, string ownIp)
+        {
+            if (devices == null) return;
+            foreach (DeviceRecord device in devices)
+                if (device != null) device.Self = !string.IsNullOrEmpty(ownIp) && device.Online && device.Ip == ownIp;
         }
 
         /// <summary>Replaceable so tests do not wait on real name lookups.</summary>

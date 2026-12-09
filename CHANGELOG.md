@@ -3,6 +3,26 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 0.9.2
+
+- **Scan a file, scan a folder.** Two more buttons next to Quick scan and Full scan: pick one
+  file or one folder (Downloads, a USB stick) and Defender checks just that.
+- **What Defender has caught.** Home lists what Defender has caught on this PC, from Defender's
+  own records: the threat, the file, when, and what was done with it. Anything that still needs
+  you is marked. Restoring a caught file stays in Windows Security, on purpose.
+- **This PC is marked in the device list.** Its row says THIS PC, and its door check shows the
+  complete list from Windows instead of probing from the outside.
+- **What do these words mean?** A placard that uses a word like port, router or signed can
+  explain each one in a sentence.
+- **A report for whoever helps you.** Inventory, Checks has "Copy a report": how the PC stands,
+  in plain lines, with your name, addresses and device IDs left out.
+- **Undo in one place.** Settings, Undo lists the startup items you removed (with Restore) and
+  everything you told SecHUD to ignore.
+- **One-click full detection.** When Windows will not let SecHUD read sign-in records, Home
+  offers to fix it. It adds your account to the built-in Event Log Readers group, which allows
+  reading Windows' logs and nothing else. Windows asks for permission, and it takes effect the
+  next time you sign in.
+
 ## 0.9.1
 
 - **Virus scans, through Microsoft Defender.** Home has Quick scan and Full scan. SecHUD starts

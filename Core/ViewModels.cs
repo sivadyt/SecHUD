@@ -176,10 +176,26 @@ namespace SecHUD
         public ObservableCollection<DoorViewModel> Doors { get; private set; }
         public bool HasDoors { get { return Doors.Count > 0; } }
 
+        public const string OutsideNote = "Checked from the outside, by trying the most common ports. It is not a full list: this device may have others open. Ports that do the same job count as one door.";
+        public const string OwnNote = "This is the PC SecHUD runs on, so the list comes straight from Windows and is complete. Ports that do the same job count as one door.";
+        private string doorsNote = OutsideNote;
+        private bool self;
+
+        /// <summary>The line under the door count: how the list was made, and so how complete it is.</summary>
+        public string DoorsNote { get { return doorsNote; } private set { Set(ref doorsNote, value); } }
+        /// <summary>True for the row that is the PC SecHUD runs on.</summary>
+        public bool IsSelf { get { return self; } }
+
         public void ShowDoors(IEnumerable<DoorViewModel> rows)
+        {
+            ShowDoors(rows, OutsideNote);
+        }
+
+        public void ShowDoors(IEnumerable<DoorViewModel> rows, string note)
         {
             Doors.Clear();
             foreach (DoorViewModel row in rows) Doors.Add(row);
+            DoorsNote = note;
             Raise("HasDoors");
         }
 
@@ -191,6 +207,7 @@ namespace SecHUD
             get
             {
                 if (!approved) return guest ? "GUEST" : "UNKNOWN";
+                if (self) return "THIS PC";
                 if (online) return "ONLINE";
                 return watched && down ? "DOWN" : "OFFLINE";
             }
@@ -219,6 +236,12 @@ namespace SecHUD
             Watched = record.Watched;
             Down = record.Down;
             Guest = record.Guest;
+            if (self != record.Self)
+            {
+                self = record.Self;
+                Raise("IsSelf");
+                Raise("Status");
+            }
             LastSeen = MainViewModel.ShortTime(record.LastSeen);
             // The name is left alone once shown, so a scan never overwrites what is being typed.
         }
@@ -666,7 +689,7 @@ namespace SecHUD
         public bool ShowLogsTab { get { return showLogsTab; } private set { Set(ref showLogsTab, value); } }
 
         /// <summary>True when at least one denied startup item can still be put back.</summary>
-        public bool HasRemoved { get { return hasRemoved; } private set { Set(ref hasRemoved, value); } }
+        public bool HasRemoved { get { return hasRemoved; } private set { if (Set(ref hasRemoved, value)) Raise("NothingRemoved"); } }
 
         public string EventFilter
         {
@@ -1224,6 +1247,7 @@ namespace SecHUD
             homeStale = false;
             RebuildHome();
             MaybeStartReview(result);
+            if (!result.IsQuick && !caughtLoaded) RefreshCaught();
             SendAlerts(alerts);
         }
 
@@ -2066,6 +2090,14 @@ namespace SecHUD
             device.OpenPorts = "SCANNING...";
             try
             {
+                if (device.IsSelf && !demoMode && lastResult != null)
+                {
+                    // This PC: Windows already gave the complete list, so nothing is probed.
+                    List<DoorRow> own = Doors.DescribeOwn(lastResult.Ports, ip, lastResult.Router);
+                    device.ShowDoors(own.Select(d => new DoorViewModel(this, d)), DeviceViewModel.OwnNote);
+                    device.OpenPorts = Doors.Summary(own);
+                    return;
+                }
                 List<PortHit> hits = demoMode ? DemoHits() : await PortScanner.ScanAsync(ip, 600);
                 string summary = PortScanner.Describe(hits);
                 List<DoorRow> doors = Doors.Describe(hits, ip, lastResult == null ? null : lastResult.Router);
