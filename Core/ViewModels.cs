@@ -76,6 +76,7 @@ namespace SecHUD
         public DeviceViewModel(MainViewModel owner, DeviceRecord record)
         {
             this.owner = owner;
+            Doors = new ObservableCollection<DoorViewModel>();
             Mac = record.Mac;
             Maker = Vendors.Lookup(record.Mac).ToUpperInvariant();
             name = record.Name ?? "";
@@ -170,6 +171,18 @@ namespace SecHUD
         }
 
         public bool HasOpenPorts { get { return openPorts.Length > 0; } }
+
+        /// <summary>The open doors found by the last check of this device, each with a plain explanation.</summary>
+        public ObservableCollection<DoorViewModel> Doors { get; private set; }
+        public bool HasDoors { get { return Doors.Count > 0; } }
+
+        public void ShowDoors(IEnumerable<DoorViewModel> rows)
+        {
+            Doors.Clear();
+            foreach (DoorViewModel row in rows) Doors.Add(row);
+            Raise("HasDoors");
+        }
+
         public bool IsUnknown { get { return !approved; } }
         public bool IsApproved { get { return approved; } }
 
@@ -257,6 +270,10 @@ namespace SecHUD
         public string NoteLevel { get; set; }
         public string NoteText { get; set; }
         public bool HasNote { get { return IsNew && !string.IsNullOrEmpty(Note); } }
+
+        /// <summary>What this port is for and whether to keep it, when SecHUD knows the port.</summary>
+        public string Plain { get; set; }
+        public bool HasPlain { get { return !string.IsNullOrEmpty(Plain); } }
     }
 
     public class AutorunViewModel : FlaggedViewModel
@@ -417,7 +434,7 @@ namespace SecHUD
     }
 
     /// <summary>Everything the window shows. It owns the scan loop and talks to the engine.</summary>
-    public class MainViewModel : Observable
+    public partial class MainViewModel : Observable
     {
         private const int MaxShown = 300;
         private const int MaxLogsKept = 2000;
@@ -546,6 +563,7 @@ namespace SecHUD
 
             syslog.Received += OnSyslogReceived;
             live.Changed += OnLiveChanged;
+            InitHome();
         }
 
         public ObservableCollection<RowViewModel> PcRows { get; private set; }
@@ -636,7 +654,7 @@ namespace SecHUD
         public string DataFolder { get { return Store.Dir.ToUpperInvariant(); } }
 
         /// <summary>One line under the scan time saying what the live watch last did.</summary>
-        public string LiveStatus { get { return liveStatus; } private set { Set(ref liveStatus, value); } }
+        public string LiveStatus { get { return liveStatus; } private set { if (Set(ref liveStatus, value)) Raise("LiveShort"); } }
 
         /// <summary>The first-run welcome is on screen and nothing has been scanned yet.</summary>
         public bool ShowWelcome { get { return showWelcome; } private set { Set(ref showWelcome, value); } }
@@ -1201,6 +1219,8 @@ namespace SecHUD
             RefreshEvents();
             if (!result.IsQuick || alerts.Count > 0) RefreshHistory(result.Time);
 
+            homeStale = false;
+            RebuildHome();
             SendAlerts(alerts);
         }
 
@@ -1261,6 +1281,7 @@ namespace SecHUD
                     IsNew = flagged(f)
                 });
             }
+            RebuildHome();
         }
 
         // ---- router forwards: deny and ignore ----
@@ -1290,6 +1311,7 @@ namespace SecHUD
                 await Task.Run(() => scanner.ForgetForward(info.Key));
                 if (lastResult != null && lastResult.Router != null) lastResult.Router.Forwards.Remove(info);
                 Forwards.Remove(forward);
+                MarkHomeStale();
                 FooterNote = "CLOSED ON THE ROUTER: " + label.ToUpperInvariant();
                 AddEvents(new List<EventEntry>
                 {
@@ -1400,6 +1422,7 @@ namespace SecHUD
                     Events.Add(e);
             }
             EventSummary = "EVENTS (" + allEvents.Count + ")";
+            RebuildRecent();
         }
 
         /// <summary>"2026-11-18T03:41:07" becomes "11-18 03:41".</summary>
@@ -1655,6 +1678,7 @@ namespace SecHUD
         {
             if (device == null || !device.IsUnknown) return;
             device.Approved = true;
+            MarkHomeStale();
             string mac = device.Mac;
             string label = device.Ip + (device.Name.Length > 0 ? " (" + device.Name + ")" : "");
             try
@@ -1729,6 +1753,7 @@ namespace SecHUD
         {
             if (port == null || !port.IsNew) return;
             port.IsNew = false;
+            MarkHomeStale();
             RunApproval(() => scanner.ApprovePort(port.Port), "approved listening port " + port.Port, true);
         }
 
@@ -1833,6 +1858,7 @@ namespace SecHUD
                 {
                     Port = p.Port, Process = (p.Process ?? "").ToUpperInvariant() + (isIgnored ? "  (IGNORED)" : ""), IsNew = flagged(p),
                     ProgramPath = p.Path ?? "",
+                    Plain = Doors.Plain(p.Port),
                     Ignored = isIgnored,
                     Note = p.Note == null ? "" : (p.Note.Text ?? "").ToUpperInvariant(),
                     NoteText = p.Note == null ? "" : (p.Note.Text ?? ""),
@@ -1842,6 +1868,7 @@ namespace SecHUD
             RefreshPrograms(ports);
             int freshPorts = ports.Count(flagged);
             PortSummary = "PORTS (" + Ports.Count + ")" + (freshPorts > 0 ? " " + freshPorts + " NEW" : "");
+            RebuildHome();
         }
 
         /// <summary>Rebuilds the two lists in Settings: what is ignored, and what could be.</summary>
@@ -1880,6 +1907,7 @@ namespace SecHUD
             if (item == null || !item.IsNew) return;
             item.IsNew = false;
             autorunSignature = ""; // make the next scan redraw the list
+            MarkHomeStale();
             RunApproval(() => scanner.ApproveAutorun(item.Key), "approved autorun " + item.Name, true);
         }
 
@@ -1909,6 +1937,7 @@ namespace SecHUD
 
                 item.IsNew = false;
                 autorunSignature = ""; // make the next scan redraw the list
+                MarkHomeStale();
                 RefreshRemoved();
                 FooterNote = ("DENIED: " + item.Name + " (" + message + ")").ToUpperInvariant();
                 AddEvents(new List<EventEntry>
@@ -1989,6 +2018,7 @@ namespace SecHUD
         {
             if (forward == null || !forward.IsNew) return;
             forward.IsNew = false;
+            MarkHomeStale();
             RunApproval(() => scanner.ApproveForward(forward.Key), "approved router forward " + forward.Port + " -> " + forward.Target, false);
         }
 
@@ -1996,6 +2026,7 @@ namespace SecHUD
         {
             if (item == null || !item.IsOpen) return;
             item.IsOpen = false;
+            MarkHomeStale();
             RunApproval(() => scanner.DismissDetection(item.Ts, item.RawMessage), "dismissed detection: " + item.RawMessage, true);
         }
 
@@ -2021,12 +2052,15 @@ namespace SecHUD
         {
             if (device == null || device.OpenPorts == "SCANNING...") return;
             string ip = device.Ip;
+            device.ShowDoors(new List<DoorViewModel>());
             device.OpenPorts = "SCANNING...";
             try
             {
                 List<PortHit> hits = await PortScanner.ScanAsync(ip, 600);
                 string summary = PortScanner.Describe(hits);
-                device.OpenPorts = summary.ToUpperInvariant();
+                List<DoorRow> doors = Doors.Describe(hits, ip, lastResult == null ? null : lastResult.Router);
+                device.ShowDoors(doors.Select(d => new DoorViewModel(this, d)));
+                device.OpenPorts = Doors.Summary(doors);
                 AddEvents(new List<EventEntry>
                 {
                     new EventEntry { Ts = DateTime.Now.ToString("s"), Type = "port-scan", Severity = "info", Msg = "port check of " + ip + ": " + summary }
@@ -2034,7 +2068,8 @@ namespace SecHUD
             }
             catch (Exception ex)
             {
-                device.OpenPorts = ("SCAN FAILED: " + ex.Message).ToUpperInvariant();
+                device.ShowDoors(new List<DoorViewModel>());
+                device.OpenPorts = "The check failed: " + ex.Message;
             }
         }
 
@@ -2090,6 +2125,7 @@ namespace SecHUD
             DiscordState = config.DiscordWebhookProtected.Length > 0 ? "SAVED" : "NOT SET";
             ProxmoxSecretState = config.ProxmoxSecretProtected.Length > 0 ? "SAVED" : "NOT SET";
             try { SetStartWithWindows = StartupEntry.IsEnabled(); } catch { SetStartWithWindows = false; }
+            RefreshMode();
         }
 
         public static string FormatHosts(IEnumerable<WatchedHost> hosts)
@@ -2129,8 +2165,13 @@ namespace SecHUD
             SaveSettingsCore(false);
         }
 
-        /// <summary>Returns false (with the reason in SettingsStatus) when something typed could not be accepted.</summary>
         private bool SaveSettingsCore(bool fromWelcome)
+        {
+            return SaveSettingsCore(fromWelcome, fromWelcome);
+        }
+
+        /// <summary>Returns false (with the reason in SettingsStatus) when something typed could not be accepted.</summary>
+        private bool SaveSettingsCore(bool fromWelcome, bool keepMode)
         {
             try
             {
@@ -2156,6 +2197,8 @@ namespace SecHUD
                 updated.GuestPrivate = SetGuestPrivate;
                 updated.WeeklySummary = SetWeeklySummary;
                 updated.Welcomed = true;
+                // Saving the full form means the user chose these values. The welcome and the phone box keep the mode.
+                if (!keepMode) updated.Mode = AppConfig.ModeCustom;
 
                 int minutes;
                 if (!Quiet.TryParseTime(SetQuietStart, out minutes) || !Quiet.TryParseTime(SetQuietEnd, out minutes))

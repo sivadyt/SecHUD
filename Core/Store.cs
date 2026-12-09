@@ -83,7 +83,8 @@ namespace SecHUD
             AppConfig config = Load<AppConfig>(ConfigPath);
             if (config == null)
             {
-                config = AppConfig.CreateDefault();
+                // A brand new install starts on Recommended. A file that exists but cannot be read keeps the plain defaults.
+                config = File.Exists(ConfigPath) ? AppConfig.CreateDefault() : AppConfig.CreateNew();
                 if (!File.Exists(ConfigPath))
                 {
                     try { Save(ConfigPath, config); } catch { }

@@ -11,10 +11,10 @@ Use it only on a network you own or have permission to monitor.
    malware makes sure it comes back after a reboot (MITRE ATT&CK T1547.001).
 2. Windows tells SecHUD the Run key changed. SecHUD re-checks this PC, compares the startup list
    with the baseline it took on day one, and finds one entry it has never seen.
-3. A second or two later the status reads ELEVATED, the entry is at the top of the Autoruns tab
-   marked NEW, the event is logged with its ATT&CK technique, and your phone buzzes with the
-   Discord alert.
-4. You decide. Approve if it is something you installed. Deny removes it from Windows and
+3. A second or two later Home shows a placard: "A new program now starts with Windows", with
+   what is known about the program, why it matters and what to do. The event is logged with its
+   ATT&CK technique, and your phone buzzes with the Discord alert.
+4. You decide. Keep it if it is something you installed. Remove it takes it out of Windows and
    keeps a record, so Restore can put it back if you change your mind.
 
 `tests\live-test.cmd` runs exactly this, plus a new user account, so you can watch it happen.
@@ -94,7 +94,7 @@ Approving ports one by one never ends, so you can ignore the program instead:
 
 - In Settings, under Ignored programs, every program that has a port open right now is listed.
   Press Ignore next to it.
-- Or on the Ports tab, press Ignore program on that program's row.
+- Or in Inventory, under Ports, press Ignore program on that program's row.
 - For a program that is not running right now, press Add a program in Settings and browse to it.
 
 You are asked first and shown who signed the program. From then on no port it opens is
@@ -106,7 +106,7 @@ itself to startup, you still hear about it.
 ### Router forwards
 
 Ignoring a program covers the ports it opens on this PC. A port it asks the *router* to open is
-a separate thing, listed on the Router tab, and each forward there has two more buttons:
+a separate thing, listed in Inventory under Router, and each forward there has two more buttons:
 
 - **Deny** asks the router to close that port, so it stops being reachable from the internet.
   If the program is still running it may ask again, so the lasting fix is to switch the feature
@@ -195,7 +195,7 @@ run. The check is done by Windows itself and nothing is looked up online.
 Flagged autoruns also have a Deny button, which removes the item from Windows after asking you
 to confirm. Nothing is thrown away: a Run entry is recorded with its command, a startup file is
 moved, and a scheduled task is exported as XML, all under `removed-autoruns` in the data folder.
-Denied items are listed under the Autoruns tab with a Restore button that puts them back exactly
+Denied items are listed in Inventory, under Autoruns, with a Restore button that puts them back exactly
 as they were. Items under HKLM need SecHUD started as administrator, and services are left to you.
 
 ### Your own rules
@@ -252,19 +252,40 @@ one sees UPDATE AVAILABLE within a day. Pushing a tag such as `v0.8.0` does the 
 
 `release.cmd` still makes the same zip on your own PC, for trying a build before publishing it.
 
-## Tabs
+## Finding your way around
 
-| Tab | What it shows |
+Four areas across the top:
+
+| Area | What is in it |
 |---|---|
-| Devices | Every device seen, with its maker. Click a name to rename it. Watch alerts you when it goes offline. Ports checks which common services it offers. |
-| Ports | Listening ports on this PC and their processes |
-| Autoruns | Everything that starts by itself, new items first, and what you denied with a Restore button |
-| Router | Your public address and every port the router forwards inward (shown when the router check is on) |
-| Proxmox | Node load and the state of each VM and container (shown once a Proxmox host is set) |
-| Events | The event log with ATT&CK tags, searchable |
-| Logs | Syslog lines received from other devices, searchable (shown when syslog intake is on) |
-| History | Devices online, alerts and status per hour for the last day, plus host uptime |
-| Settings | Everything configurable, including Discord alerts and Start with Windows |
+| Home | What needs you right now. Each finding is a placard: what happened, why it matters, what to do, and the buttons to do it. The line above them shows where it sits between the internet and this PC. |
+| Timeline | Everything that happened, searchable, with ATT&CK tags. Charts for the last 24 hours. Syslog lines from other devices when syslog intake is on. |
+| Inventory | Devices, this PC's listening ports, everything that starts with Windows, the router's port forwards, Proxmox guests, and the raw result of every check. |
+| Settings | Recommended or Custom, phone alerts, and the list of ignored programs. |
+
+On a placard, **Copy this alert** puts a plain-English version on the clipboard. Your user name,
+the PC name, network addresses and device IDs are taken out first, so it is safe to paste into a
+search or a message. **Look it up online** opens a web search for the program or feature name
+and nothing else.
+
+### Ports in plain words
+
+In Inventory, Devices, press **Check doors** on a device. Each open port is shown as a door with
+a plain name ("Remote Desktop", not "3389 RDP"), what it is for, whether a router forward leads
+to it from the internet, and a verdict: leave it on, off unless you use it, or turn it off. For
+anything but "leave it on" there are steps for turning it off. SecHUD can only change the PC it
+runs on and the router, so for another device it shows the steps and you do them there.
+
+The explanations come from a list built into SecHUD. A port that is not on the list is shown as
+unknown, never guessed at. The router only reports forwards that programs asked for, so a port
+you forwarded by hand in the router's own settings is not seen.
+
+### Recommended or Custom
+
+Recommended turns every kind of watching on, holds small phone alerts overnight and starts
+SecHUD with Windows. It leaves alone what only you can know: your Wi-Fi name, phone alerts,
+ignored programs and approved devices. Custom changes nothing by itself. It unlocks every
+switch. Switching to Recommended always asks first and lists exactly what will change.
 
 Export report (bottom right) saves an HTML report to `Documents\SecHUD Reports`. The window can
 be resized or maximized, and it opens at the size you left it.

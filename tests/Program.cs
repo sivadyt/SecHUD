@@ -74,6 +74,10 @@ static partial class Tests
             IgnoredPrograms();
             RouterDenyAndIgnore();
             WindowsOwnTasks();
+            DoorsInPlainWords();
+            PlainLanguageCards();
+            RecommendedAndCustom();
+            HomeScreen();
             PlatformTests();
         }
         catch (Exception ex)
@@ -1611,6 +1615,304 @@ class FakeSetupSystem : ISetupSystem
 
 static partial class Tests
 {
+    static void DoorsInPlainWords()
+    {
+        DoorInfo rdp = Doors.Lookup(3389);
+        Check("a common port has a plain name and a verdict", rdp != null && rdp.Name == "Remote Desktop" && rdp.Verdict == Doors.Optional && Doors.Lookup(135).Verdict == Doors.Leave && Doors.Lookup(23).Verdict == Doors.Off);
+        Check("a port that is not in the list is not guessed at", Doors.Lookup(31337) == null && Doors.Plain(31337) == "");
+        Check("every port the device check probes has an explanation", PortScanner.CommonPorts.Keys.All(port => Doors.Lookup(port) != null));
+        Check("no port is listed twice, and every entry is complete", Doors.Known.SelectMany(d => d.Ports).GroupBy(n => n).All(g => g.Count() == 1)
+            && Doors.Known.All(d => d.Name.Length > 0 && d.What.Length > 20 && d.Also.Length > 0 && (d.Verdict == Doors.Leave || !string.IsNullOrEmpty(d.HowTo))));
+
+        // The row from a real device: 135 RPC, 139 NETBIOS, 445 SMB, 3389 RDP, 5357 WSD, 32400 PLEX.
+        var hits = new[] { 135, 139, 445, 3389, 5357, 32400 }.Select(port => new PortHit { Port = port, Service = PortScanner.CommonPorts[port] }).ToList();
+        var router = new RouterSnapshot { Found = true, ExternalIp = "203.0.113.7" };
+        List<DoorRow> rows = Doors.Describe(hits, "192.168.1.30", router);
+        Check("ports that belong together become one door", rows.Count == 5 && rows.Any(r => r.Name == "File and printer sharing" && r.PortsText == "Ports 139 and 445, also called NetBIOS and SMB"));
+        Check("doors worth a look come first, normal ones last", rows[0].Verdict == Doors.Optional && rows[1].Verdict == Doors.Optional && rows.Skip(2).All(r => r.Verdict == Doors.Leave)
+            && rows.First(r => r.Name == "Remote Desktop").VerdictText == "Off, unless you use it" && rows.First(r => r.Name == "Windows housekeeping").VerdictText == "Leave it on");
+        Check("a door to turn off says how, a door to leave does not", rows.First(r => r.Name == "Remote Desktop").HowTo.Contains("Remote Desktop") && rows.First(r => r.Name == "Windows housekeeping").HowTo == "");
+        Check("with no forward on the router it says so, and does not claim more", rows.All(r => !r.Internet && r.Reach == "SecHUD found no door on your router leading to it."));
+        Check("the summary counts doors, not ports", Doors.Summary(rows) == "5 doors open, 2 worth a look." && Doors.Summary(new List<DoorRow>()) == "No common doors are open on this device.");
+
+        // Plex asked the router for a port. This router hides where forwards go, so the name is the clue.
+        router.Forwards.Add(new ForwardInfo { ExternalPort = 17765, InternalPort = 0, Protocol = "TCP", InternalClient = "0.0.0.0", Description = "Plex Media Server" });
+        rows = Doors.Describe(hits, "192.168.1.30", router);
+        DoorRow plex = rows.First(r => r.Name == "Plex Media Server");
+        Check("a door the internet can reach is one step more serious", plex.Internet && plex.Verdict == Doors.Optional && plex.VerdictText == "Keep it, but home only" && plex.Reach.StartsWith("Reachable from the internet") && plex.HowTo.Contains("Remote Access"));
+        router.Forwards.Add(new ForwardInfo { ExternalPort = 3389, InternalPort = 3389, Protocol = "TCP", InternalClient = "192.168.1.30", Description = "" });
+        rows = Doors.Describe(hits, "192.168.1.30", router);
+        Check("Remote Desktop open to the internet is the first row, and red", rows[0].Name == "Remote Desktop" && rows[0].Verdict == Doors.Off && rows[0].VerdictText == "Close it to the internet");
+        Check("a forward to another device does not count", !Doors.Describe(hits, "192.168.1.99", router).First(r => r.Name == "Remote Desktop").Internet);
+
+        rows = Doors.Describe(hits, "192.168.1.30", new RouterSnapshot { Note = "no upnp" });
+        Check("when the router did not answer, it says it could not ask", rows.All(r => r.Reach.StartsWith("SecHUD could not ask your router")));
+        rows = Doors.Describe(new List<PortHit> { new PortHit { Port = 31337, Service = "" } }, "192.168.1.30", router);
+        Check("an unknown port is shown as unknown", rows.Count == 1 && !rows[0].Known && rows[0].Name == "Port 31337" && rows[0].VerdictText == "Check what it is" && rows[0].What.Contains("no plain description"));
+        Check("a port on this PC gets one plain line", Doors.Plain(3389).StartsWith("Remote Desktop. ") && Doors.Plain(3389).EndsWith("Off, unless you use it."));
+    }
+
+    static void PlainLanguageCards()
+    {
+        Check("nothing flagged means no cards", Guide.BuildCards(new CardFacts()).Count == 0 && Guide.BuildCards(null).Count == 0);
+        Check("the headline counts in words", Guide.Headline(0, true) == "All clear." && Guide.Headline(1, true) == "One thing needs you." && Guide.Headline(2, true) == "Two things need you."
+            && Guide.Headline(14, true) == "14 things need you." && Guide.Headline(3, false) == "Running the first scan.");
+
+        // Seven Plex forwards arrive as one card, not seven.
+        var facts = new CardFacts();
+        for (int port = 17759; port <= 17765; port++)
+            facts.NewForwards.Add(new ForwardInfo { ExternalPort = port, Protocol = "TCP", InternalClient = "0.0.0.0", Description = "Plex Media Server", IsNew = true });
+        facts.NewForwards.Add(new ForwardInfo { ExternalPort = 4444, Protocol = "TCP", InternalClient = "192.168.1.9", InternalPort = 4444, Description = "", IsNew = true });
+        List<AlertCard> cards = Guide.BuildCards(facts);
+        AlertCard plex = cards.First(c => c.Title.StartsWith("Plex"));
+        Check("forwards with the same name are grouped into one card", cards.Count == 2 && plex.Title == "Plex Media Server has opened 7 ports on your router" && plex.Keys.Count == 7 && plex.Place == "router"
+            && plex.What.Contains("17759") && plex.What.Contains("and 17765"));
+        Check("the grouped card can close them all, ignore the program, or keep them", plex.Primary == "close" && plex.PrimaryLabel == "Close all 7" && plex.Secondary == "ignore" && plex.SecondaryLabel == "Ignore Plex Media Server" && plex.Third == "approve");
+        AlertCard nameless = cards.First(c => c != plex);
+        Check("a forward with no name cannot be ignored by name", nameless.Title == "A program opened a port on your router" && nameless.Secondary == "" && nameless.PrimaryLabel == "Close it" && nameless.LookupQuery == "");
+
+        // Startup programs: what SecHUD suggests follows what it found out about the program.
+        facts = new CardFacts();
+        facts.NewAutoruns.Add(new AutorunItem { Kind = "run", Name = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Updater", Command = "C:\\Users\\tyisa\\AppData\\Local\\Temp\\updater.exe", IsNew = true,
+            Note = new TrustNote { Level = TrustNote.Warn, Text = "not signed, and it runs from a temp folder", Path = "C:\\Users\\tyisa\\AppData\\Local\\Temp\\updater.exe" } });
+        facts.NewAutoruns.Add(new AutorunItem { Kind = "service", Name = "PlexUpdateService", Command = "C:\\Program Files\\Plex\\update.exe", IsNew = true,
+            Note = new TrustNote { Level = TrustNote.Ok, Text = "Signed by Plex, Inc., and Windows trusts the signature.", Path = "C:\\Program Files\\Plex\\update.exe" } });
+        cards = Guide.BuildCards(facts);
+        Check("a suspicious startup item is red, comes first, and suggests removing it", cards.Count == 2 && cards[0].Level == "act" && cards[0].Primary == "remove" && cards[0].Secondary == "approve"
+            && cards[0].What.StartsWith("\"Updater\" was added") && cards[0].Why == "Not signed, and it runs from a temp folder." && cards[0].Tag == "Act now, on this PC");
+        Check("a signed one is yellow and suggests keeping it", cards[1].Level == "caution" && cards[1].Primary == "approve" && cards[1].PrimaryLabel == "It's mine, keep it" && cards[1].What.Contains("a Windows service"));
+        Check("the web search uses the program's file name and nothing else", cards[0].LookupQuery == "updater.exe startup" && Guide.LookupUrl(cards[0].LookupQuery) == "https://www.google.com/search?q=updater.exe%20startup" && Guide.LookupUrl("  ") == "");
+
+        string copied = Guide.CopyText(cards[0], "tyisa", "SIVADYT");
+        Check("the copied text reads as a question anyone can answer", copied.StartsWith("SecHUD alert: A new program now starts with Windows") && copied.Contains("What happened: ") && copied.Contains("Why it matters: ") && copied.EndsWith("what should I do?"));
+        Check("the copied text leaves out the user name", !copied.Contains("tyisa") && copied.Contains("C:\\Users\\(you)\\AppData"));
+        Check("addresses, device IDs and the PC name are taken out too", Guide.Scrub("SIVADYT saw 192.168.1.47 (AA-BB-CC-00-00-02) and aa:bb:cc:dd:ee:ff", "tyisa", "SIVADYT") == "(this PC) saw (address hidden) ((device ID hidden)) and (device ID hidden)"
+            && Guide.Scrub("ty is typing", "ty", "") == "ty is typing");
+
+        // Many of one kind never flood the screen.
+        facts = new CardFacts();
+        for (int i = 0; i < 6; i++) facts.NewAutoruns.Add(new AutorunItem { Kind = "task", Name = "\\Vendor\\Task " + i, IsNew = true });
+        for (int i = 0; i < 5; i++) facts.UnknownDevices.Add(new DeviceRecord { Mac = "AA-BB-CC-00-01-0" + i, Ip = "192.168.1.5" + i });
+        cards = Guide.BuildCards(facts);
+        Check("more than three of a kind become one card that opens the list", cards.Count == 2 && cards[0].Kind == "autoruns" && cards[0].Title == "6 new programs now start with Windows" && cards[0].Primary == "show" && cards[0].Show == "autoruns"
+            && cards[1].Kind == "devices" && cards[1].Title == "5 new devices joined your network" && cards[1].Show == "devices");
+
+        // Devices, ports, detections and failing checks.
+        facts = new CardFacts { Maker = mac => mac.EndsWith("02") ? "APPLE, INC." : "PRIVATE ADDRESS" };
+        facts.UnknownDevices.Add(new DeviceRecord { Mac = "AA-BB-CC-00-00-02", Ip = "192.168.1.47", Name = "" });
+        facts.UnknownDevices.Add(new DeviceRecord { Mac = "DA-BB-CC-00-00-09", Ip = "192.168.1.48", Name = "Guest phone" });
+        facts.NewPorts.Add(new PortInfo { Port = 3389, Process = "svchost", Path = "C:\\Windows\\System32\\svchost.exe", IsNew = true });
+        facts.OpenDetections.Add(new EventEntry { Ts = "2026-12-09T03:34:00", Severity = "high", Msg = "new local user account created: backdoor", Technique = "T1136.001" });
+        facts.PcRows.Add(new CheckRow("ANTIVIRUS", "Defender | real-time OFF", true, false));
+        facts.PcRows.Add(new CheckRow("LISTENING PORTS", "31 | 1 new", true, false));
+        facts.NetRows.Add(new CheckRow("LAN DEVICES", "9 | 2 unknown", true, false));
+        facts.NetRows.Add(new CheckRow("GATEWAY", "MAC CHANGED", true, false));
+        facts.NetRows.Add(new CheckRow("nas", "DOWN", true, false));
+        cards = Guide.BuildCards(facts);
+        Check("each kind of finding gets a card in plain words", cards.Count == 7
+            && cards.Any(c => c.Kind == "device" && c.What == "A device made by Apple, inc. is connected.")
+            && cards.Any(c => c.Kind == "device" && c.What.StartsWith("\"Guest phone\" is connected. It uses a made-up hardware address"))
+            && cards.Any(c => c.Kind == "port" && c.Title == "svchost opened a new door on this PC" && c.What.Contains("port 3389.") && c.What.Contains("normally Remote Desktop") && c.Secondary == "ignore")
+            && cards.Any(c => c.Kind == "detection" && c.What == "New local user account created: backdoor." && c.Why.Contains("ATT&CK T1136.001") && c.Primary == "dismiss"));
+        Check("rows that already have their own cards are not repeated", !cards.Any(c => c.Kind == "check" && (c.Keys.Contains("LISTENING PORTS") || c.Keys.Contains("LAN DEVICES"))));
+        Check("a failing check with no list behind it still gets a card", cards.Any(c => c.Title == "No antivirus is protecting this PC" && c.Level == "act" && c.Primary == "security")
+            && cards.Any(c => c.Title == "Your router looks like a different device" && c.Place == "router" && c.Primary == "approve-all")
+            && cards.Any(c => c.Title == "Nas is not answering" && c.Place == "network"));
+        Check("red cards come before yellow ones", cards.TakeWhile(c => c.Level == "act").Count() == cards.Count(c => c.Level == "act") && cards[0].Level == "act");
+        Check("a device card's details never reach the clipboard as an address", !Guide.CopyText(cards.First(c => c.Kind == "device"), "tyisa", "SIVADYT").Contains("192.168."));
+
+        facts = new CardFacts { Elevated = true };
+        facts.NetRows.Add(new CheckRow("LAN DEVICES", "9 | 0 unknown | 1 down", true, false));
+        cards = Guide.BuildCards(facts);
+        Check("a watched device that went offline gets its own card", cards.Count == 1 && cards[0].Title == "A device you are watching went offline" && cards[0].Show == "devices");
+        facts = new CardFacts { Elevated = true };
+        Check("flagged with nothing to show still never reads all clear", Guide.BuildCards(facts).Count == 1 && Guide.BuildCards(facts)[0].Title == "Something is flagged");
+
+        // The way in.
+        cards = Guide.BuildCards(new CardFacts());
+        List<StationInfo> stations = Guide.Stations(cards, true, 11, 1, true, true, 3);
+        Check("the way in has four stops, in order", stations.Select(s => s.Name).SequenceEqual(new[] { "Internet", "Router", "Your network", "This PC" }) && stations[0].Level == "idle");
+        Check("a calm scan reads clear at every stop", stations.Skip(1).All(s => s.Level == "ok") && stations[1].State == "3 ports open to the internet" && stations[2].State == "11 devices, 1 guest" && stations[3].State == "Watched");
+        facts = new CardFacts();
+        facts.NewForwards.Add(new ForwardInfo { ExternalPort = 17765, Protocol = "TCP", Description = "Plex Media Server", IsNew = true });
+        facts.PcRows.Add(new CheckRow("FIREWALL", "2/3 profiles", true, false));
+        stations = Guide.Stations(Guide.BuildCards(facts), true, 11, 0, true, true, 1);
+        Check("each stop takes the colour of the worst thing found there", stations[1].Level == "caution" && stations[1].State == "1 port open to the internet. 1 thing needs you" && stations[2].Level == "ok" && stations[3].Level == "act");
+        Check("before the first scan nothing is claimed", Guide.Stations(null, false, 0, 0, true, false, 0).Skip(1).All(s => s.Level == "idle" && s.State == "Waiting for the first scan"));
+        Check("a router that is not asked, or does not answer, says so", Guide.Stations(null, true, 4, 0, false, false, 0)[1].State == "Not checked, turned off in Settings" && Guide.Stations(null, true, 4, 0, true, false, 0)[1].State == "Did not answer when asked about open ports");
+        Check("the line under the headline points at the first card", Guide.Subline(Guide.BuildCards(facts), true, "3:34 PM") == "Start with the one on this PC. Everything else is clear. Last full scan at 3:34 PM."
+            && Guide.Subline(new List<AlertCard>(), true, "") == "Nothing new on this PC, your network or your router.");
+    }
+
+    static void RecommendedAndCustom()
+    {
+        AppConfig fresh = AppConfig.CreateNew();
+        Check("a new install starts on Recommended", fresh.Mode == AppConfig.ModeRecommended && fresh.MatchesRecommended() && fresh.QuietHours && fresh.LiveWatch && fresh.RecommendedChanges().Count == 0);
+
+        File.Delete(Store.ConfigPath);
+        AppConfig first = Store.LoadConfig();
+        Check("the first run writes Recommended to disk", first.Mode == AppConfig.ModeRecommended && File.ReadAllText(Store.ConfigPath).Contains("\"mode\": \"recommended\""));
+
+        // A settings file from 0.8 has no mode. Nothing in it may change.
+        var old = Store.FromJson<AppConfig>("{\"scanSeconds\": 300, \"liveWatch\": false, \"quietHours\": false, \"guestPrivate\": true}");
+        old.Normalize();
+        Check("a settings file from an older version is left alone and reads as Custom", old.Mode == AppConfig.ModeCustom && old.ScanSeconds == 300 && !old.LiveWatch && !old.QuietHours && old.GuestPrivate);
+        List<string> changes = old.RecommendedChanges();
+        Check("switching to Recommended says exactly what would change", changes.Count == 4 && changes.Contains("Turn on live watch for this PC") && changes.Contains("Check the network every 2 minutes (now every 300 seconds)")
+            && changes.Any(c => c.StartsWith("Hold small phone alerts overnight")) && changes.Any(c => c.StartsWith("Tell you about every new device")));
+
+        old.TrustedPrograms.Add("C:\\Plex\\plex.exe");
+        old.HomeWifiName = "home";
+        old.DiscordWebhookProtected = "secret";
+        old.ApplyRecommended();
+        Check("Recommended turns the watching on and keeps what only you can know", old.MatchesRecommended() && old.LiveWatch && old.ScanSeconds == 120 && old.QuietHours && !old.GuestPrivate
+            && old.TrustedPrograms.Count == 1 && old.HomeWifiName == "home" && old.DiscordWebhookProtected == "secret");
+
+        var hand = Store.FromJson<AppConfig>("{\"mode\": \"something else\"}");
+        hand.Normalize();
+        Check("a mode typed by hand that makes no sense is worked out again", hand.Mode == AppConfig.ModeCustom);
+
+        // In the window.
+        File.Delete(Store.ConfigPath);
+        AppConfig saved = AppConfig.CreateDefault();
+        saved.Welcomed = true; saved.Mode = AppConfig.ModeCustom; saved.LiveWatch = false; saved.ScanSeconds = 600;
+        Store.Save(Store.ConfigPath, saved);
+        var vm = new MainViewModel();
+        typeof(MainViewModel).GetField("config", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(vm, Store.LoadConfig());
+        typeof(MainViewModel).GetMethod("LoadSettingsForm", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(vm, null);
+        Check("the window shows Custom for hand-set settings, with the real state of each row", vm.IsCustom && !vm.IsRecommended && vm.CustomNote == "This is what you have now" && vm.ModeNote == "Switch to Recommended"
+            && vm.PresetRows.First(r => r.Title == "Watch this PC all the time").StateText == "Off" && vm.PresetRows.Any(r => r.Title == "Check the home network every 10 minutes")
+            && vm.PresetRows.Last().StateText == "Not set up yet");
+
+        string asked = null;
+        vm.Ask = question => { asked = question; return false; };
+        vm.UseRecommendedCommand.Execute(null);
+        Check("Recommended asks first and lists the changes", asked != null && asked.Contains("- Turn on live watch for this PC") && asked.Contains("stay as they are") && vm.IsCustom && !Store.LoadConfig().LiveWatch);
+        vm.Ask = question => true;
+        vm.UseRecommendedCommand.Execute(null);
+        AppConfig now = Store.LoadConfig();
+        Check("answering yes switches, saves and redraws the list", vm.IsRecommended && now.Mode == AppConfig.ModeRecommended && now.LiveWatch && now.ScanSeconds == 120 && vm.SetLiveWatch
+            && vm.PresetRows.First(r => r.Title == "Watch this PC all the time").IsOn && vm.ModeNote == "This is what you have now" && vm.SettingsStatus == "Recommended settings are on.");
+
+        vm.UseCustomCommand.Execute(null);
+        now = Store.LoadConfig();
+        Check("Custom changes nothing but who decides", vm.IsCustom && now.Mode == AppConfig.ModeCustom && now.LiveWatch && now.ScanSeconds == 120 && now.QuietHours);
+
+        vm.UseRecommendedCommand.Execute(null);
+        vm.SetLiveWatch = false;
+        vm.SaveSettingsCommand.Execute(null);
+        Check("saving the full form makes it Custom", Store.LoadConfig().Mode == AppConfig.ModeCustom && !Store.LoadConfig().LiveWatch && vm.IsCustom);
+
+        vm.Ask = question => true;
+        vm.UseRecommendedCommand.Execute(null);
+        vm.SetDiscordWebhook = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcdef";
+        vm.SavePhoneCommand.Execute(null);
+        Check("saving phone alerts keeps Recommended and marks the row on", Store.LoadConfig().Mode == AppConfig.ModeRecommended && vm.IsRecommended && vm.PhoneAlertsOn && vm.PresetRows.Last().StateText == "On" && vm.SetDiscordWebhook == "");
+        File.Delete(Store.ConfigPath);
+    }
+
+    static void HomeScreen()
+    {
+        Func<string, int, string> realDeleter = Upnp.Deleter;
+        try
+        {
+            File.Delete(Store.ConfigPath);
+            var closed = new List<string>();
+            Upnp.Deleter = (protocol, port) => { closed.Add(protocol + " " + port); return ""; };
+
+            var vm = new MainViewModel();
+            Check("before the first scan Home says so", vm.HomeTitle == "Running the first scan." && vm.NoCards && vm.Stations.Count == 4 && vm.Stations[3].State == "Waiting for the first scan");
+
+            var apply = typeof(MainViewModel).GetMethod("Apply", BindingFlags.NonPublic | BindingFlags.Instance);
+            ScanResult result = SampleResult();
+            result.Router.Forwards.Clear();
+            for (int port = 17759; port <= 17761; port++)
+                result.Router.Forwards.Add(new ForwardInfo { ExternalPort = port, Protocol = "TCP", InternalClient = "0.0.0.0", Description = "Plex Media Server", IsNew = true });
+            apply.Invoke(vm, new object[] { result });
+
+            // The sample: one unknown device, one new port (nc on 4444), one new startup item, one detection, three Plex forwards.
+            Check("Home shows one placard per finding, and groups the forwards", vm.HasCards && vm.Cards.Count == 5 && vm.HomeTitle == "Five things need you."
+                && vm.Cards.Count(c => c.Card.Kind == "forward") == 1 && vm.Cards.First(c => c.Card.Kind == "forward").PrimaryLabel == "Close all 3");
+            Check("the red one is first and the headline points at it", vm.Cards[0].Level == "act" && vm.Cards[0].Card.Kind == "detection" && vm.HomeSub.StartsWith("Start with the one on this PC."));
+            Check("the way in shows where each one is", vm.Stations[1].Level == "caution" && vm.Stations[2].Level == "caution" && vm.Stations[3].Level == "act" && vm.Stations[3].IsFlagged
+                && vm.Stations[1].State == "3 ports open to the internet. 1 thing needs you" && vm.Stations[2].State == "3 devices. 1 thing needs you");
+            Check("Earlier shows the newest events as sentences", vm.HasRecent && vm.Recent.Count > 0 && vm.Recent[0].Text == "New local user account created: backdoor." && vm.Recent[0].NeedsYou && vm.Recent[0].Tag == "Needs you");
+
+            // Copy and look up.
+            string copied = null; string opened = null;
+            vm.CopyToClipboard = text => copied = text;
+            vm.PageOpener = address => opened = address;
+            CardViewModel port4444 = vm.Cards.First(c => c.Card.Kind == "port");
+            port4444.CopyCommand.Execute(null);
+            port4444.LookupCommand.Execute(null);
+            Check("Copy puts the plain version on the clipboard and says what was left out", copied != null && copied.StartsWith("SecHUD alert: nc opened a new door on this PC") && vm.FooterNote.StartsWith("Copied."));
+            Check("Look it up searches for the program and the port, nothing else", opened == "https://www.google.com/search?q=nc%20port%204444" && port4444.HasLookup && !vm.Cards.First(c => c.Card.Kind == "device").HasLookup);
+
+            // More details opens the right list.
+            string went = null;
+            vm.Navigate = where => went = where;
+            vm.Cards.First(c => c.Card.Kind == "autorun").ShowCommand.Execute(null);
+            Check("More details opens the matching list", went == "autoruns" && vm.Cards.First(c => c.Card.Kind == "autorun").HasShow);
+            vm.GoCommand.Execute("events");
+            Check("Open the timeline goes to the timeline", went == "events");
+
+            // Approving from a placard.
+            port4444.PrimaryCommand.Execute(null);
+            Check("approving from a placard clears it at once", !vm.Ports.First(p => p.Port == 4444).IsNew && vm.Cards.Count == 4 && !vm.Cards.Any(c => c.Card.Kind == "port") && vm.HomeTitle == "Four things need you.");
+            vm.Cards.First(c => c.Card.Kind == "detection").PrimaryCommand.Execute(null);
+            Check("dismissing a detection from its placard clears it", vm.Cards.Count == 3 && !vm.Cards.Any(c => c.Card.Kind == "detection") && vm.Stations[3].Level == "caution");
+            vm.Cards.First(c => c.Card.Kind == "device").PrimaryCommand.Execute(null);
+            Check("approving a device from its placard clears it", vm.Cards.Count == 2 && vm.Devices.All(d => d.IsApproved) && vm.Stations[2].Level == "ok");
+
+            // Close all: one question, every port.
+            var questions = new List<string>();
+            vm.Confirm = question => { questions.Add(question); return false; };
+            CardViewModel plex = vm.Cards.First(c => c.Card.Kind == "forward");
+            plex.PrimaryCommand.Execute(null);
+            Check("Close all asks once, naming every port", questions.Count == 1 && questions[0].StartsWith("Close these 3 ports on the router?") && questions[0].Contains("TCP 17759, TCP 17760, TCP 17761") && closed.Count == 0 && vm.Forwards.Count == 3);
+            vm.Confirm = question => true;
+            plex.PrimaryCommand.Execute(null);
+            for (int i = 0; i < 100 && vm.Forwards.Count > 0; i++) Thread.Sleep(50);
+            Check("answering yes closes every one on the router and clears the placard", closed.SequenceEqual(new[] { "TCP 17759", "TCP 17760", "TCP 17761" }) && vm.Forwards.Count == 0
+                && !vm.Cards.Any(c => c.Card.Kind == "forward") && vm.FooterNote == "Closed 3 of 3 ports on the router." && vm.Events.Any(e => e.RawMessage.StartsWith("denied 3 router forwards (Plex Media Server)")));
+
+            // The last one: removing a startup item asks first (the removal itself is covered elsewhere).
+            string asked = null;
+            vm.Confirm = question => { asked = question; return false; };
+            CardViewModel startup = vm.Cards.First(c => c.Card.Kind == "autorun");
+            Check("with no verdict on the program, keeping is the first button and removing the second", startup.PrimaryLabel == "It's mine, keep it" && startup.SecondaryLabel == "Remove it" && startup.HasSecondary && !startup.HasThird);
+            startup.SecondaryCommand.Execute(null);
+            Check("Remove it asks before touching Windows", asked != null && asked.StartsWith("Remove this startup item from Windows?") && vm.Cards.Count == 1);
+            startup.PrimaryCommand.Execute(null);
+            Check("when the last placard goes, Home reads all clear", vm.NoCards && vm.Cards.Count == 0 && vm.HomeTitle == "All clear." && vm.Stations.Skip(1).All(s => s.Level == "ok"));
+
+            // Approve everything asks first.
+            string everything = null;
+            vm.Ask = question => { everything = question; return false; };
+            vm.ApproveEverythingCommand.Execute(null);
+            Check("Approve everything asks first", everything != null && everything.StartsWith("Approve everything that is flagged right now?"));
+
+            // Door explanations under a device, and the plain line on this PC's ports.
+            string help = null;
+            vm.ShowMessage = text => help = text;
+            var door = new DoorViewModel(vm, Doors.Describe(new List<PortHit> { new PortHit { Port = 3389, Service = "RDP" } }, "192.168.1.20", result.Router)[0]);
+            vm.Devices[0].ShowDoors(new[] { door });
+            door.HowToCommand.Execute(null);
+            Check("a door under a device explains how to turn it off, and that SecHUD cannot do it there", vm.Devices[0].HasDoors && door.HasHowTo && help != null && help.StartsWith("Remote Desktop (Port 3389, also called RDP)") && help.Contains("cannot change another device"));
+            Check("a known port on this PC carries its plain line", vm.Ports.First(p => p.Port == 445).HasPlain && vm.Ports.First(p => p.Port == 445).Plain.StartsWith("File and printer sharing.") && !vm.Ports.First(p => p.Port == 4444).HasPlain);
+
+            Check("times read the way people say them", MainViewModel.FriendlyTime("2026-12-09T15:34:00", new DateTime(2026, 12, 9, 18, 0, 0)) == "3:34 PM"
+                && MainViewModel.FriendlyTime("2026-12-08T15:34:00", new DateTime(2026, 12, 9, 18, 0, 0)) == "Yesterday"
+                && MainViewModel.FriendlyTime("2026-12-01T15:34:00", new DateTime(2026, 12, 9, 18, 0, 0)) == "Dec 1" && MainViewModel.FriendlyTime("", DateTime.Now) == "");
+            Check("the top bar and the footer speak in sentences", vm.LiveShort == "Live watch starts after the first scan" && vm.WatchingText.StartsWith("Watching ") && vm.BuiltText.EndsWith(", built by sivadyt"));
+        }
+        finally
+        {
+            Upnp.Deleter = realDeleter;
+            File.Delete(Store.ConfigPath);
+        }
+    }
+
     static void SetupProgram()
     {
         SetupOptions parsed = Installer.ParseArgs(new[] { "--UNINSTALL", "--silent", "--dir", "\"C:\\Some Folder\\SecHUD\"", "--remove-data", "--no-launch", "--no-desktop", "--nonsense" });

@@ -1,0 +1,534 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Input;
+
+namespace SecHUD
+{
+    /// <summary>One stop on the "way in" line across the top of Home.</summary>
+    public class StationViewModel : Observable
+    {
+        private string name = "";
+        private string state = "";
+        private string level = "idle";
+
+        public string Name { get { return name; } set { Set(ref name, value); } }
+        public string State { get { return state; } set { Set(ref state, value); } }
+        /// <summary>idle, ok, caution or act. Sets the colour of the marker and the text.</summary>
+        public string Level { get { return level; } set { if (Set(ref level, value)) Raise("IsFlagged"); } }
+        public bool IsFlagged { get { return level == "caution" || level == "act"; } }
+    }
+
+    /// <summary>One alert placard on Home.</summary>
+    public class CardViewModel
+    {
+        public CardViewModel(MainViewModel owner, AlertCard card)
+        {
+            Card = card;
+            PrimaryCommand = new RelayCommand(o => owner.RunCard(card, card.Primary));
+            SecondaryCommand = new RelayCommand(o => owner.RunCard(card, card.Secondary));
+            ThirdCommand = new RelayCommand(o => owner.RunCard(card, card.Third));
+            CopyCommand = new RelayCommand(o => owner.CopyCard(card));
+            LookupCommand = new RelayCommand(o => owner.LookUpCard(card));
+            ShowCommand = new RelayCommand(o => owner.RunCard(card, "show"));
+        }
+
+        public AlertCard Card { get; private set; }
+        public string Level { get { return Card.Level; } }
+        public string Tag { get { return Card.Tag; } }
+        public string When { get { return MainViewModel.FriendlyTime(Card.When, DateTime.Now); } }
+        public string Title { get { return Card.Title; } }
+        public string What { get { return Card.What; } }
+        public string Why { get { return Card.Why; } }
+        public string Do { get { return Card.Do; } }
+        public string PrimaryLabel { get { return Card.PrimaryLabel; } }
+        public string SecondaryLabel { get { return Card.SecondaryLabel; } }
+        public string ThirdLabel { get { return Card.ThirdLabel; } }
+        public bool HasSecondary { get { return Card.Secondary.Length > 0; } }
+        public bool HasThird { get { return Card.Third.Length > 0; } }
+        public bool HasLookup { get { return Card.LookupQuery.Length > 0; } }
+        public bool HasShow { get { return Card.Show.Length > 0 && Card.Primary != "show" && Card.Secondary != "show"; } }
+        public ICommand PrimaryCommand { get; private set; }
+        public ICommand SecondaryCommand { get; private set; }
+        public ICommand ThirdCommand { get; private set; }
+        public ICommand CopyCommand { get; private set; }
+        public ICommand LookupCommand { get; private set; }
+        public ICommand ShowCommand { get; private set; }
+    }
+
+    /// <summary>One open door under a device in the device list.</summary>
+    public class DoorViewModel
+    {
+        public DoorViewModel(MainViewModel owner, DoorRow row)
+        {
+            Row = row;
+            HowToCommand = new RelayCommand(o => owner.ShowDoorHelp(row));
+        }
+
+        public DoorRow Row { get; private set; }
+        public string Name { get { return Row.Name; } }
+        public string PortsText { get { return Row.PortsText; } }
+        public string What { get { return Row.What; } }
+        public string Reach { get { return Row.Reach; } }
+        public bool Internet { get { return Row.Internet; } }
+        public string Verdict { get { return Row.Verdict; } }
+        public string VerdictText { get { return Row.VerdictText; } }
+        public bool HasHowTo { get { return !string.IsNullOrEmpty(Row.HowTo); } }
+        public ICommand HowToCommand { get; private set; }
+    }
+
+    /// <summary>One line of "What Recommended turns on" in Settings.</summary>
+    public class PresetRowViewModel
+    {
+        public string Title { get; set; }
+        public string Detail { get; set; }
+        public bool IsOn { get; set; }
+        public string StateText { get; set; }
+    }
+
+    /// <summary>One line of "Earlier" on Home.</summary>
+    public class RecentViewModel
+    {
+        public string Time { get; set; }
+        public string Text { get; set; }
+        public string Tag { get; set; }
+        public bool NeedsYou { get; set; }
+    }
+
+    /// <summary>The Home screen, the door explanations and the Recommended / Custom choice.</summary>
+    public partial class MainViewModel
+    {
+        private const int RecentShown = 6;
+
+        private bool homeStale;
+        private string homeSignature = "";
+        private string homeTitle = "Running the first scan.";
+        private string homeSub = "This takes a minute or two. Whatever it finds first becomes your normal.";
+        private string lastFullText = "";
+        private bool hasCards;
+        private bool isRecommended = true;
+        private string modeNote = "";
+
+        public ObservableCollection<CardViewModel> Cards { get; private set; }
+        public ObservableCollection<StationViewModel> Stations { get; private set; }
+        public ObservableCollection<RecentViewModel> Recent { get; private set; }
+        public ObservableCollection<PresetRowViewModel> PresetRows { get; private set; }
+
+        public ICommand UseRecommendedCommand { get; private set; }
+        public ICommand UseCustomCommand { get; private set; }
+        public ICommand SavePhoneCommand { get; private set; }
+        public ICommand GoCommand { get; private set; }
+        public ICommand ApproveEverythingCommand { get; private set; }
+
+        /// <summary>Set by the window: switches to another part of the app ("devices", "router", "settings" and so on).</summary>
+        public Action<string> Navigate { get; set; }
+        /// <summary>Set by the window: puts text on the clipboard.</summary>
+        public Action<string> CopyToClipboard { get; set; }
+
+        public string HomeTitle { get { return homeTitle; } private set { Set(ref homeTitle, value); } }
+        public string HomeSub { get { return homeSub; } private set { Set(ref homeSub, value); } }
+        public bool HasCards { get { return hasCards; } private set { if (Set(ref hasCards, value)) Raise("NoCards"); } }
+        public bool NoCards { get { return !hasCards; } }
+        public bool HasRecent { get { return Recent.Count > 0; } }
+
+        public bool IsRecommended { get { return isRecommended; } private set { if (Set(ref isRecommended, value)) { Raise("IsCustom"); Raise("CustomNote"); } } }
+        public bool IsCustom { get { return !isRecommended; } }
+        /// <summary>The small line on the Recommended plate: "This is what you have now" or how to switch.</summary>
+        public string ModeNote { get { return modeNote; } private set { Set(ref modeNote, value); } }
+        public bool PhoneAlertsOn { get { return config.DiscordWebhookProtected.Length > 0; } }
+        /// <summary>The small line on the Custom plate.</summary>
+        public string CustomNote { get { return isRecommended ? "Switch to Custom" : "This is what you have now"; } }
+
+        /// <summary>The live watch state for the top bar, as a short sentence.</summary>
+        public string LiveShort
+        {
+            get
+            {
+                string status = LiveStatus ?? "";
+                if (status == "LIVE WATCH ON") return "Live watch on";
+                if (status.StartsWith("LIVE WATCH IS OFF", StringComparison.Ordinal)) return "Live watch off";
+                if (status.StartsWith("LIVE WATCH COULD NOT", StringComparison.Ordinal)) return "Live watch could not start";
+                return "Live watch starts after the first scan";
+            }
+        }
+
+        public string WatchingText { get { return "Watching " + Environment.MachineName + " and its home network"; } }
+        public string BuiltText { get { return "SecHUD " + Updater.CurrentVersion.ToString(3) + ", built by sivadyt"; } }
+
+        private void InitHome()
+        {
+            Cards = new ObservableCollection<CardViewModel>();
+            Recent = new ObservableCollection<RecentViewModel>();
+            PresetRows = new ObservableCollection<PresetRowViewModel>();
+            Stations = new ObservableCollection<StationViewModel>();
+            foreach (StationInfo s in Guide.Stations(null, false, 0, 0, true, false, 0))
+                Stations.Add(new StationViewModel { Name = s.Name, State = s.State, Level = s.Level });
+
+            UseRecommendedCommand = new RelayCommand(o => UseRecommended());
+            UseCustomCommand = new RelayCommand(o => UseCustom());
+            SavePhoneCommand = new RelayCommand(o => { if (SaveSettingsCore(false, true)) RefreshMode(); });
+            GoCommand = new RelayCommand(o => Go(o as string));
+            ApproveEverythingCommand = new RelayCommand(o => RunCard(new AlertCard { Kind = "check" }, "approve-all"));
+        }
+
+        private void Go(string where)
+        {
+            if (string.IsNullOrEmpty(where)) return;
+            Action<string> handler = Navigate;
+            if (handler != null) handler(where);
+        }
+
+        /// <summary>An approval was clicked: the row totals from the last scan are out of date until the next one lands.</summary>
+        private void MarkHomeStale()
+        {
+            homeStale = true;
+            RebuildHome();
+        }
+
+        /// <summary>The facts behind Home, read from what the lists show right now.</summary>
+        internal CardFacts CollectFacts()
+        {
+            var facts = new CardFacts { Maker = Vendors.Lookup };
+            if (lastResult == null) return facts;
+
+            facts.Elevated = lastResult.Elevated && !homeStale;
+            facts.UnknownDevices = Devices.Where(d => d.IsUnknown && !d.Guest)
+                .Select(d => new DeviceRecord { Mac = d.Mac, Ip = d.Ip, Name = d.Name }).ToList();
+
+            var newPorts = new HashSet<int>(Ports.Where(p => p.IsNew).Select(p => p.Port));
+            facts.NewPorts = (lastResult.Ports ?? new List<PortInfo>()).Where(p => newPorts.Contains(p.Port)).ToList();
+
+            var newAutoruns = new HashSet<string>(Autoruns.Where(a => a.IsNew).Select(a => a.Key));
+            facts.NewAutoruns = (lastResult.Autoruns ?? new List<AutorunItem>()).Where(a => newAutoruns.Contains(a.Key)).ToList();
+
+            facts.NewForwards = Forwards.Where(f => f.IsNew && f.Info != null).Select(f => f.Info).ToList();
+            facts.OpenDetections = allEvents.Where(e => e.IsOpen)
+                .Select(e => new EventEntry { Ts = e.Ts, Msg = e.RawMessage, Technique = e.Technique, Severity = e.IsHigh ? "high" : "medium" })
+                .Reverse().ToList();
+            facts.PcRows = lastResult.PcRows ?? new List<CheckRow>();
+            facts.NetRows = lastResult.NetRows ?? new List<CheckRow>();
+            return facts;
+        }
+
+        /// <summary>Redraws Home from the lists. Cheap, so it runs after every scan and every click that changes a flag.</summary>
+        private void RebuildHome()
+        {
+            if (Cards == null) return; // still constructing
+            bool scanned = lastResult != null;
+            List<AlertCard> cards = Guide.BuildCards(CollectFacts());
+
+            if (scanned && !lastResult.IsQuick) lastFullText = lastResult.Time.ToString("h:mm tt", CultureInfo.InvariantCulture);
+            HomeTitle = Guide.Headline(cards.Count, scanned);
+            HomeSub = Guide.Subline(cards, scanned, lastFullText);
+
+            RouterSnapshot router = scanned ? lastResult.Router : null;
+            List<StationInfo> stations = Guide.Stations(cards, scanned,
+                Devices.Count(d => !d.Guest), Devices.Count(d => d.Guest),
+                config.WatchRouter, router != null && router.Found, router == null ? 0 : router.Forwards.Count);
+            for (int i = 0; i < stations.Count && i < Stations.Count; i++)
+            {
+                Stations[i].Name = stations[i].Name;
+                Stations[i].State = stations[i].State;
+                Stations[i].Level = stations[i].Level;
+            }
+
+            // The placards are only rebuilt when they changed, so a button being pressed is never pulled away.
+            string signature = string.Join("\n", cards.Select(c => c.Kind + "|" + c.Level + "|" + c.Title + "|" + c.What + "|" + string.Join(",", c.Keys)));
+            if (signature != homeSignature)
+            {
+                homeSignature = signature;
+                Cards.Clear();
+                foreach (AlertCard card in cards) Cards.Add(new CardViewModel(this, card));
+            }
+            HasCards = Cards.Count > 0;
+        }
+
+        private void RebuildRecent()
+        {
+            if (Recent == null) return;
+            DateTime now = DateTime.Now;
+            Recent.Clear();
+            foreach (EventViewModel e in allEvents.Take(RecentShown))
+            {
+                Recent.Add(new RecentViewModel
+                {
+                    Time = FriendlyTime(e.Ts, now),
+                    Text = Guide.Sentence(e.RawMessage),
+                    NeedsYou = e.IsOpen,
+                    Tag = e.IsOpen ? "Needs you" : (e.IsHigh ? "Alert" : "")
+                });
+            }
+            Raise("HasRecent");
+        }
+
+        /// <summary>"3:34 PM" for today, "Yesterday" for yesterday, "Dec 8" before that. Empty when there is no time.</summary>
+        public static string FriendlyTime(string iso, DateTime now)
+        {
+            DateTime when;
+            if (string.IsNullOrEmpty(iso) || !DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out when)) return "";
+            if (when.Date == now.Date) return when.ToString("h:mm tt", CultureInfo.InvariantCulture);
+            if (when.Date == now.Date.AddDays(-1)) return "Yesterday";
+            return when.ToString("MMM d", CultureInfo.InvariantCulture);
+        }
+
+        // ---- what the buttons on a placard do ----
+
+        internal void RunCard(AlertCard card, string action)
+        {
+            if (card == null || string.IsNullOrEmpty(action)) return;
+            switch (action)
+            {
+                case "approve":
+                    ApproveCard(card);
+                    break;
+                case "remove":
+                    DenyAutorun(Autoruns.FirstOrDefault(a => a.IsNew && card.Keys.Contains(a.Key)));
+                    break;
+                case "close":
+                    DenyForwards(Forwards.Where(f => card.Keys.Contains(f.Key)).ToList());
+                    break;
+                case "ignore":
+                    if (card.Kind == "port") TrustProgram(Ports.FirstOrDefault(p => p.CanTrust && card.Keys.Contains(p.Port.ToString(CultureInfo.InvariantCulture))));
+                    else if (card.Kind == "forward") IgnoreForward(Forwards.FirstOrDefault(f => f.CanIgnore && card.Keys.Contains(f.Key)));
+                    break;
+                case "dismiss":
+                    DismissDetection(allEvents.FirstOrDefault(e => e.IsOpen && card.Keys.Contains(e.Ts + "|" + e.RawMessage)));
+                    break;
+                case "show":
+                    Go(card.Show);
+                    break;
+                case "security":
+                    OpenPage("windowsdefender:");
+                    break;
+                case "approve-all":
+                    string question = "Approve everything that is flagged right now?\n\n"
+                        + "This accepts every flagged item as normal, not only this one. Use it after you changed your router, DNS or Wi-Fi yourself.";
+                    if (Ask != null && Ask(question)) { var ignored = ScanAsync(true); }
+                    break;
+            }
+        }
+
+        private void ApproveCard(AlertCard card)
+        {
+            if (card.Kind == "device")
+            {
+                foreach (DeviceViewModel d in Devices.Where(d => d.IsUnknown && card.Keys.Contains(d.Mac)).ToList()) ApproveDevice(d);
+            }
+            else if (card.Kind == "port")
+            {
+                foreach (PortViewModel p in Ports.Where(p => p.IsNew && card.Keys.Contains(p.Port.ToString(CultureInfo.InvariantCulture))).ToList()) ApprovePort(p);
+            }
+            else if (card.Kind == "autorun")
+            {
+                foreach (AutorunViewModel a in Autoruns.Where(a => a.IsNew && card.Keys.Contains(a.Key)).ToList()) ApproveAutorun(a);
+            }
+            else if (card.Kind == "forward")
+            {
+                foreach (ForwardViewModel f in Forwards.Where(f => f.IsNew && card.Keys.Contains(f.Key)).ToList()) ApproveForward(f);
+            }
+        }
+
+        /// <summary>Close several router forwards with one question. Used by "Close all" on a grouped placard.</summary>
+        public async void DenyForwards(List<ForwardViewModel> forwards)
+        {
+            forwards = (forwards ?? new List<ForwardViewModel>()).Where(f => f != null && f.Info != null).ToList();
+            if (forwards.Count == 0) return;
+            if (forwards.Count == 1) { DenyForward(forwards[0]); return; }
+
+            string name = forwards[0].Info.Description ?? "";
+            string list = string.Join(", ", forwards.Select(f => f.Info.Protocol + " " + f.Info.ExternalPort));
+            string question = "Close these " + forwards.Count + " ports on the router?\n\n" + list + (name.Length > 0 ? "\n(" + name + ")" : "") + "\n\n"
+                + "They stop being reachable from the internet. If the program that asked for them is still running it may ask again. "
+                + "To stop that for good, switch the feature off in the program itself (in Plex that is Settings, Remote Access).";
+            if (Confirm == null || !Confirm(question)) return;
+
+            try
+            {
+                var closed = new List<ForwardViewModel>();
+                var failed = new List<string>();
+                foreach (ForwardViewModel forward in forwards)
+                {
+                    ForwardInfo info = forward.Info;
+                    string error = await Task.Run(() => Upnp.Deleter(info.Protocol, info.ExternalPort)) ?? "";
+                    if (error.Length > 0) { failed.Add(info.Protocol + " " + info.ExternalPort + ": " + error); continue; }
+                    await Task.Run(() => scanner.ForgetForward(info.Key));
+                    if (lastResult != null && lastResult.Router != null) lastResult.Router.Forwards.Remove(info);
+                    closed.Add(forward);
+                }
+
+                foreach (ForwardViewModel forward in closed) Forwards.Remove(forward);
+                if (closed.Count > 0)
+                {
+                    AddEvents(new List<EventEntry>
+                    {
+                        new EventEntry { Ts = DateTime.Now.ToString("s"), Type = "deny", Severity = "info",
+                            Msg = "denied " + closed.Count + " router forwards" + (name.Length > 0 ? " (" + name + ")" : "") + ": closed on the router" }
+                    });
+                }
+                FooterNote = "Closed " + closed.Count + " of " + forwards.Count + " ports on the router.";
+                MarkHomeStale();
+                if (failed.Count > 0 && ShowMessage != null)
+                    ShowMessage("Could not close " + failed.Count + " of them.\n\n" + string.Join("\n", failed));
+                RequestScan();
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("deny forwards", ex);
+                if (ShowMessage != null) ShowMessage("Could not close the ports.\n\n" + ex.Message);
+            }
+        }
+
+        // ---- copy and look up ----
+
+        internal void CopyCard(AlertCard card)
+        {
+            string text = Guide.CopyText(card, Environment.UserName, Environment.MachineName);
+            if (text.Length == 0) return;
+            try
+            {
+                Action<string> handler = CopyToClipboard;
+                if (handler != null) handler(text);
+                FooterNote = "Copied. Paste it into a search, or a message to someone you trust. Your name, addresses and device IDs were left out.";
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("copy", ex);
+                FooterNote = "Could not copy: " + ex.Message;
+            }
+        }
+
+        /// <summary>Opens a web search for the program or feature name only. Nothing about you or your network goes into it.</summary>
+        internal void LookUpCard(AlertCard card)
+        {
+            string url = Guide.LookupUrl(card == null ? "" : card.LookupQuery);
+            if (url.Length > 0) OpenPage(url);
+        }
+
+        private void OpenPage(string address)
+        {
+            if (PageOpener != null) PageOpener(address);
+            else Launch(address, "");
+        }
+
+        internal void ShowDoorHelp(DoorRow row)
+        {
+            if (row == null || string.IsNullOrEmpty(row.HowTo) || ShowMessage == null) return;
+            ShowMessage(row.Name + " (" + row.PortsText + ")\n\n" + row.HowTo
+                + "\n\nSecHUD can only show the steps here. It cannot change another device for you.");
+        }
+
+        // ---- Recommended and Custom ----
+
+        /// <summary>Reads the mode off the saved settings and redraws "What Recommended turns on".</summary>
+        private void RefreshMode()
+        {
+            if (PresetRows == null) return;
+            IsRecommended = config.Mode == AppConfig.ModeRecommended;
+            ModeNote = IsRecommended ? "This is what you have now" : "Switch to Recommended";
+
+            bool startup;
+            try { startup = StartupEntry.IsEnabled(); } catch { startup = false; }
+            bool phone = config.DiscordWebhookProtected.Length > 0;
+
+            PresetRows.Clear();
+            AddPresetRow("Watch this PC all the time", "You hear about a change within seconds, not at the next scan.", config.LiveWatch);
+            AddPresetRow("Check the home network every " + EveryText(config.ScanSeconds), "Finds new devices as they join.", config.ScanLan);
+            AddPresetRow("Tell me when something new shows up", "A Windows notification for new devices, programs and open doors.", config.Notify);
+            AddPresetRow("Watch what starts with Windows", "New startup programs, services and scheduled tasks are flagged, with who made them.", config.WatchAutoruns);
+            AddPresetRow("Watch Windows for signs of a break-in", "Password guessing, new accounts, cleared logs and protection being switched off.", config.WatchEvents);
+            AddPresetRow("Ask the router which doors it has open", "Shows ports that programs opened from the internet into your home.", config.WatchRouter);
+            AddPresetRow("Warn about copycat Wi-Fi", "Flags a new access point that uses your Wi-Fi name.", config.WatchWifi);
+            AddPresetRow("Stay quiet overnight", "Phone alerts for small things wait until morning. Anything serious still comes through.", config.QuietHours);
+            AddPresetRow("Send a summary once a week", "One short note to your phone, so you know it is still working.", config.WeeklySummary);
+            AddPresetRow("Keep SecHUD up to date", "Checks for a new version once a day and installs it when you say yes.", config.CheckUpdates);
+            AddPresetRow("Start with Windows", "SecHUD keeps watching after a restart, hidden next to the clock.", startup);
+            PresetRows.Add(new PresetRowViewModel
+            {
+                Title = "Send alerts to my phone",
+                Detail = "Uses a Discord channel you pick. Paste its webhook address below. It takes about two minutes.",
+                IsOn = phone, StateText = phone ? "On" : "Not set up yet"
+            });
+            Raise("PhoneAlertsOn");
+        }
+
+        private void AddPresetRow(string title, string detail, bool on)
+        {
+            PresetRows.Add(new PresetRowViewModel { Title = title, Detail = detail, IsOn = on, StateText = on ? "On" : "Off" });
+        }
+
+        private static string EveryText(int seconds)
+        {
+            if (seconds % 60 == 0) return seconds == 60 ? "minute" : (seconds / 60) + " minutes";
+            return seconds + " seconds";
+        }
+
+        /// <summary>Recommended: asks first and says exactly what will change. Nothing the user typed is thrown away.</summary>
+        private void UseRecommended()
+        {
+            try
+            {
+                AppConfig updated = Store.LoadConfig();
+                bool startup;
+                try { startup = StartupEntry.IsEnabled(); } catch { startup = true; }
+                List<string> changes = updated.RecommendedChanges();
+                if (!startup) changes.Add("Start SecHUD with Windows");
+
+                if (updated.Mode == AppConfig.ModeRecommended && changes.Count == 0) return;
+                if (changes.Count > 0)
+                {
+                    string question = "Switch to Recommended?\n\nThis will:\n- " + string.Join("\n- ", changes)
+                        + "\n\nYour phone alerts, Wi-Fi name, ignored programs and approved devices stay as they are.";
+                    if (Ask == null || !Ask(question)) return;
+                }
+
+                updated.ApplyRecommended();
+                updated.Mode = AppConfig.ModeRecommended;
+                updated.Welcomed = true;
+                updated.Normalize();
+                Store.Save(Store.ConfigPath, updated);
+                config = updated;
+
+                if (!startup)
+                {
+                    try { StartupEntry.Set(true); TrustOwnStartupEntry(); }
+                    catch (Exception ex) { Store.LogError("startup entry", ex); }
+                }
+
+                LoadSettingsForm();
+                ApplyTabs();
+                SettingsStatus = "Recommended settings are on.";
+                live.Stop();
+                if (loopsStarted && lastResult != null) ApplyLiveSetting();
+                RequestScan();
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("recommended", ex);
+                SettingsStatus = "Not changed: " + ex.Message;
+            }
+        }
+
+        /// <summary>Custom: nothing changes except that every switch becomes yours to set.</summary>
+        private void UseCustom()
+        {
+            try
+            {
+                AppConfig updated = Store.LoadConfig();
+                if (updated.Mode == AppConfig.ModeCustom) return;
+                updated.Mode = AppConfig.ModeCustom;
+                Store.Save(Store.ConfigPath, updated);
+                config = updated;
+                LoadSettingsForm();
+                SettingsStatus = "Custom: nothing was changed. Set what you like below, then press Save.";
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("custom", ex);
+                SettingsStatus = "Not changed: " + ex.Message;
+            }
+        }
+    }
+}

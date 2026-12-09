@@ -25,6 +25,8 @@ namespace SecHUD
             viewModel.PickProgram = BrowseForProgram;
             viewModel.RestartRequested += OnRestartRequested;
             viewModel.ShowMessage = ShowInfo;
+            viewModel.Navigate = GoTo;
+            viewModel.CopyToClipboard = CopyText;
             viewModel.PropertyChanged += OnViewModelChanged;
             RestorePlacement();
             SetupTray();
@@ -109,12 +111,36 @@ namespace SecHUD
             }
         }
 
-        /// <summary>When a tab is hidden while it is the one on screen, fall back to the device list.</summary>
+        /// <summary>When a tab is hidden while it is the one on screen, fall back to the first tab of its area.</summary>
         private void OnViewModelChanged(object sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == "ShowProxmoxTab" && !viewModel.ShowProxmoxTab && TabProxmox.IsChecked == true) TabDevices.IsChecked = true;
             if (e.PropertyName == "ShowRouterTab" && !viewModel.ShowRouterTab && TabRouter.IsChecked == true) TabDevices.IsChecked = true;
-            if (e.PropertyName == "ShowLogsTab" && !viewModel.ShowLogsTab && TabLogs.IsChecked == true) TabDevices.IsChecked = true;
+            if (e.PropertyName == "ShowLogsTab" && !viewModel.ShowLogsTab && TabLogs.IsChecked == true) TabEvents.IsChecked = true;
+        }
+
+        /// <summary>Home asks to show a list ("More details", "Show them"): open the right area and the right tab in it.</summary>
+        private void GoTo(string where)
+        {
+            switch (where)
+            {
+                case "home": NavHome.IsChecked = true; break;
+                case "settings": NavSettings.IsChecked = true; break;
+                case "events": NavTimeline.IsChecked = true; TabEvents.IsChecked = true; break;
+                case "devices": NavInventory.IsChecked = true; TabDevices.IsChecked = true; break;
+                case "ports": NavInventory.IsChecked = true; TabPorts.IsChecked = true; break;
+                case "autoruns": NavInventory.IsChecked = true; TabAutoruns.IsChecked = true; break;
+                case "checks": NavInventory.IsChecked = true; TabChecks.IsChecked = true; break;
+                case "router":
+                    NavInventory.IsChecked = true;
+                    if (viewModel.ShowRouterTab) TabRouter.IsChecked = true; else TabChecks.IsChecked = true;
+                    break;
+            }
+        }
+
+        private void CopyText(string text)
+        {
+            Clipboard.SetDataObject(text ?? "", true);
         }
 
         private void Minimize_Click(object sender, RoutedEventArgs e)

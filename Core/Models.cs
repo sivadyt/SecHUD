@@ -72,6 +72,12 @@ namespace SecHUD
         /// <summary>Router port forwards that are expected, by the name the program gave them.</summary>
         [DataMember(Name = "ignoredForwards", Order = 32)] public List<ForwardRule> IgnoredForwards { get; set; }
 
+        /// <summary>
+        /// "recommended": SecHUD picked the settings. "custom": the user set them one by one.
+        /// Empty in a file from before 0.9, where it is worked out from the settings themselves.
+        /// </summary>
+        [DataMember(Name = "mode", Order = 33)] public string Mode { get; set; }
+
         /// <summary>False until the first-run welcome has been answered.</summary>
         [DataMember(Name = "welcomed", Order = 27)] public bool Welcomed { get; set; }
 
@@ -126,6 +132,69 @@ namespace SecHUD
             WeeklySummary = true;
             TrustedPrograms = new List<string>();
             IgnoredForwards = new List<ForwardRule>();
+            Mode = "";
+        }
+
+        public const string ModeRecommended = "recommended";
+        public const string ModeCustom = "custom";
+
+        /// <summary>
+        /// The settings SecHUD picks for someone who does not want to choose: every kind of watching
+        /// on, and phone alerts for small things held until morning. Things only the user can know
+        /// (Wi-Fi name, Discord, extra hosts, ignored programs) are left alone.
+        /// </summary>
+        public void ApplyRecommended()
+        {
+            ScanSeconds = 120;
+            ScanLan = true;
+            Notify = true;
+            FailedLoginThreshold = 5;
+            WatchEvents = true;
+            WatchAutoruns = true;
+            WatchWifi = true;
+            WatchRouter = true;
+            CheckUpdates = true;
+            LiveWatch = true;
+            WeeklySummary = true;
+            GuestPrivate = false;
+            QuietHours = true;
+            int minutes;
+            if (!Quiet.TryParseTime(QuietStart, out minutes)) QuietStart = "23:00";
+            if (!Quiet.TryParseTime(QuietEnd, out minutes)) QuietEnd = "07:00";
+        }
+
+        /// <summary>What switching to Recommended would change, in plain words. Empty when nothing would.</summary>
+        public List<string> RecommendedChanges()
+        {
+            var changes = new List<string>();
+            if (!LiveWatch) changes.Add("Turn on live watch for this PC");
+            if (!ScanLan) changes.Add("Turn on the network check");
+            if (ScanSeconds != 120) changes.Add("Check the network every 2 minutes (now every " + ScanSeconds + " seconds)");
+            if (!Notify) changes.Add("Turn on Windows notifications");
+            if (!WatchAutoruns) changes.Add("Watch what starts with Windows");
+            if (!WatchEvents) changes.Add("Watch Windows for signs of a break-in");
+            if (FailedLoginThreshold != 5) changes.Add("Alert at 5 failed sign-ins (now " + FailedLoginThreshold + ")");
+            if (!WatchRouter) changes.Add("Ask the router which ports it has open");
+            if (!WatchWifi) changes.Add("Warn about copycat Wi-Fi");
+            if (!CheckUpdates) changes.Add("Check for new versions");
+            if (!WeeklySummary) changes.Add("Send a weekly summary");
+            if (GuestPrivate) changes.Add("Tell you about every new device, phones with a private address included");
+            if (!QuietHours) changes.Add("Hold small phone alerts overnight (" + QuietStart + " to " + QuietEnd + ")");
+            return changes;
+        }
+
+        public bool MatchesRecommended()
+        {
+            return RecommendedChanges().Count == 0;
+        }
+
+        /// <summary>The settings a brand new install starts with: Recommended.</summary>
+        public static AppConfig CreateNew()
+        {
+            var config = new AppConfig();
+            config.ApplyRecommended();
+            config.Mode = ModeRecommended;
+            return config;
         }
 
         public static AppConfig CreateDefault()
@@ -163,6 +232,8 @@ namespace SecHUD
             int minutes;
             if (!Quiet.TryParseTime(QuietStart, out minutes)) QuietStart = "23:00";
             if (!Quiet.TryParseTime(QuietEnd, out minutes)) QuietEnd = "07:00";
+            // A file from before 0.9 has no mode. Nothing is changed for it: the mode is read off the settings.
+            if (Mode != ModeRecommended && Mode != ModeCustom) Mode = MatchesRecommended() ? ModeRecommended : ModeCustom;
         }
     }
 

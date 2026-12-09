@@ -3,6 +3,30 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 0.9.0
+
+This is the first test build on the way to 1.0. The checks underneath are the same. What
+changed is how SecHUD talks to you.
+
+- **A new look.** Four areas across the top: Home, Timeline, Inventory and Settings. Everything
+  that was a tab is still there, inside one of them.
+- **Home tells you what needs you.** Each finding is a placard that says what happened, why it
+  matters and what to do, with the buttons right there. Red means act now, yellow means caution.
+  When nothing is flagged, it says "All clear."
+- **The way in.** A line across Home shows Internet, Router, Your network and This PC, and marks
+  the stop where each problem sits.
+- **Related alerts are grouped.** A program that opens seven ports on the router is one placard
+  with "Close all 7", not seven alerts.
+- **Copy this alert.** Puts a plain-English version on the clipboard to paste into a search or
+  send to someone. Your user name, the PC name, addresses and device IDs are left out.
+- **Look it up online.** Opens a web search for the program or feature name only.
+- **Ports explained.** Check doors on a device lists each open port by a plain name, says what
+  it is for, whether the internet can reach it, and whether to leave it on or turn it off, with
+  the steps. Known ports on this PC get the same one-line explanation.
+- **Recommended or Custom.** Settings opens with two choices. Recommended picks the safe
+  settings for you and shows what it turned on. Custom unlocks every switch. A new install
+  starts on Recommended. If you already had settings, nothing is changed until you choose.
+
 ## 0.8.7
 
 - **No more SoftLanding alerts at every start.** Windows 11 makes a fresh set of "tips and

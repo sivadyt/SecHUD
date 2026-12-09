@@ -3,13 +3,19 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
 
-        <!-- ===== Theme: same palette as the CyberHUD desktop skins ===== -->
+        <!-- ===== Theme: the CyberHUD colours, used the way warning signs use them =====
+             Red means act now, yellow means caution, cyan means clear (and marks what you can click). -->
         <SolidColorBrush x:Key="BgBrush" Color="#0A080E"/>
-        <SolidColorBrush x:Key="PanelBrush" Color="#120E18"/>
+        <SolidColorBrush x:Key="PanelBrush" Color="#14111B"/>
         <SolidColorBrush x:Key="RowHoverBrush" Color="#1A1422"/>
         <SolidColorBrush x:Key="AccentBrush" Color="#FF003C"/>
-        <SolidColorBrush x:Key="AccentDimBrush" Color="#5AFF003C"/>
-        <SolidColorBrush x:Key="AccentFaintBrush" Color="#26FF003C"/>
+        <SolidColorBrush x:Key="AccentDimBrush" Color="#5A5468"/>
+        <SolidColorBrush x:Key="AccentFaintBrush" Color="#2E2938"/>
+        <SolidColorBrush x:Key="LineBrush" Color="#2E2938"/>
+        <SolidColorBrush x:Key="WireBrush" Color="#3A3445"/>
+        <SolidColorBrush x:Key="InkBrush" Color="#0A080E"/>
+        <SolidColorBrush x:Key="SoftTextBrush" Color="#C9C6D6"/>
+        <SolidColorBrush x:Key="RedTextBrush" Color="#FF6D8A"/>
         <SolidColorBrush x:Key="CyanBrush" Color="#00F0FF"/>
         <SolidColorBrush x:Key="TextBrush" Color="#ECECF2"/>
         <SolidColorBrush x:Key="MutedBrush" Color="#AAAAB9"/>
@@ -21,7 +27,7 @@
         <!-- ===== Text ===== -->
         <Style x:Key="SectionTitle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="14"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Margin" Value="0,0,0,6"/>
         </Style>
@@ -35,14 +41,14 @@
 
         <Style x:Key="HeaderText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
         <Style x:Key="CellText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="14"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
@@ -125,11 +131,11 @@
             <Setter Property="Foreground" Value="{StaticResource CyanBrush}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderThickness" Value="2"/>
             <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Padding" Value="14,6"/>
+            <Setter Property="Padding" Value="16,7"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
@@ -161,15 +167,15 @@
         <Style x:Key="HazardButton" TargetType="Button" BasedOn="{StaticResource HudButton}">
             <Setter Property="Foreground" Value="{StaticResource HazardBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource HazardBrush}"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="10,4"/>
         </Style>
 
         <Style x:Key="DenyButton" TargetType="Button" BasedOn="{StaticResource HudButton}">
             <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="10,4"/>
         </Style>
 
         <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource HudButton}">
@@ -318,8 +324,8 @@
         </Style>
 
         <Style x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource HudButton}">
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="10,4"/>
         </Style>
 
         <!-- A button that is always there but should not shout, such as Ignore on an ordinary row -->
@@ -343,7 +349,7 @@
         <!-- The note under a new startup item: cyan when it looks fine, yellow for a closer look, red for a warning -->
         <Style x:Key="TrustText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource HazardBrush}"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Style.Triggers>
@@ -358,7 +364,7 @@
 
         <Style x:Key="HintText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,4,0,0"/>
         </Style>
@@ -396,6 +402,350 @@
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsAlert}" Value="True">
                     <Setter Property="Fill" Value="{StaticResource HazardBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ===== 1.0 look: plates with a cut corner, like a warning sign ===== -->
+        <DrawingBrush x:Key="PlateYellowBrush" Stretch="Fill">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#FCEE0A" Geometry="M0,0 L90,0 L100,32 L100,100 L0,100 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="PlateRedBrush" Stretch="Fill">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#FF003C" Geometry="M0,0 L90,0 L100,32 L100,100 L0,100 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="PlateCyanBrush" Stretch="Fill">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#00F0FF" Geometry="M0,0 L90,0 L100,32 L100,100 L0,100 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="CardYellowBrush" Stretch="Fill">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#FCEE0A" Geometry="M0,0 L95,0 L100,30 L100,100 L0,100 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="CardRedBrush" Stretch="Fill">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#FF003C" Geometry="M0,0 L95,0 L100,30 L100,100 L0,100 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="ModeCyanBrush" Stretch="Fill">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#00F0FF" Geometry="M0,0 L92,0 L100,20 L100,100 L0,100 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="BrandBrush" Stretch="Fill">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#FF003C" Geometry="M0,0 L100,0 L88,100 L0,100 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+        <!-- Hazard stripes: used once, on a red placard -->
+        <DrawingBrush x:Key="StripeBrush" TileMode="Tile" Viewport="0,0,16,16" ViewportUnits="Absolute" Viewbox="0,0,16,16" ViewboxUnits="Absolute">
+            <DrawingBrush.Drawing><GeometryDrawing Brush="#0A080E" Geometry="M0,16 L8,16 L16,8 L16,0 Z M0,0 L0,8 L8,0 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush>
+
+        <!-- The four areas in the top bar -->
+        <Style x:Key="NavButton" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource SoftTextBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Frame" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,4" Padding="18,4,18,0">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{StaticResource RowHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource HazardBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A solid plate button with a cut corner: the one action a placard recommends -->
+        <Style x:Key="PlateButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+            <Setter Property="Background" Value="{StaticResource PlateYellowBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="20,0,24,0"/>
+            <Setter Property="MinHeight" Value="40"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Plate" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderBrush="Transparent" BorderThickness="2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Plate" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Plate" Property="Opacity" Value="0.72"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Plate" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Plate" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- On a placard the plate takes the placard's colour: yellow for caution, red for act now -->
+        <Style x:Key="CardPrimaryButton" TargetType="Button" BasedOn="{StaticResource PlateButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Level}" Value="act">
+                    <Setter Property="Background" Value="{StaticResource PlateRedBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- The other choice on a placard: plain outline, same size -->
+        <Style x:Key="OutlineButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentDimBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="MinHeight" Value="40"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{StaticResource RowHoverBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A cyan underlined link that is really a button: Copy, Look it up, More details -->
+        <Style x:Key="TextLinkButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource CyanBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="2,0">
+                            <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextDecorations="Underline" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Recommended / Custom: a filled cyan plate when it is the one in use, an outline when it is not -->
+        <Style x:Key="ModePlate" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Background" Value="{StaticResource PanelBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentDimBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2" Padding="20,16,26,18">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RecommendedPlate" TargetType="Button" BasedOn="{StaticResource ModePlate}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecommended}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ModeCyanBrush}"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CustomPlate" TargetType="Button" BasedOn="{StaticResource ModePlate}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCustom}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ModeCyanBrush}"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Text for the new screens: sentences, not labels -->
+        <Style x:Key="Headline" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="46"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontStretch" Value="Condensed"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="LeadText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource SoftTextBrush}"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="SectionHead" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontStretch" Value="Condensed"/>
+        </Style>
+        <Style x:Key="BodyText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="22"/>
+        </Style>
+        <Style x:Key="SoftText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="CardMeta" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+            <Setter Property="FontSize" Value="26"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontStretch" Value="Condensed"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="29"/>
+        </Style>
+        <Style x:Key="DoorName" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <!-- Who can reach a door: yellow when the answer is the internet -->
+        <Style x:Key="DoorReach" TargetType="TextBlock" BasedOn="{StaticResource SoftText}">
+            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Internet}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource HazardBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- The way-in line: each stop takes the colour of the worst thing found there -->
+        <Style x:Key="StationName" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="StationState" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Level}" Value="caution">
+                    <Setter Property="Foreground" Value="{StaticResource HazardBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="act">
+                    <Setter Property="Foreground" Value="{StaticResource RedTextBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="StationMark" TargetType="Rectangle">
+            <Setter Property="Fill" Value="{StaticResource BgBrush}"/>
+            <Setter Property="Stroke" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="StrokeThickness" Value="2"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Level}" Value="ok">
+                    <Setter Property="Fill" Value="{StaticResource CyanBrush}"/>
+                    <Setter Property="Stroke" Value="{StaticResource CyanBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="caution">
+                    <Setter Property="Fill" Value="{StaticResource HazardBrush}"/>
+                    <Setter Property="Stroke" Value="{StaticResource HazardBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="act">
+                    <Setter Property="Fill" Value="{StaticResource AccentBrush}"/>
+                    <Setter Property="Stroke" Value="{StaticResource AccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="StationStem" TargetType="Rectangle">
+            <Setter Property="Fill" Value="Transparent"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Level}" Value="caution">
+                    <Setter Property="Fill" Value="{StaticResource HazardBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="act">
+                    <Setter Property="Fill" Value="{StaticResource AccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- On / Off in the Recommended list, and the tag at the end of an Earlier line -->
+        <Style x:Key="OnOffText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsOn}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource CyanBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="RecentTag" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NeedsYou}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource RedTextBrush}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
