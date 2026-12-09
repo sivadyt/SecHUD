@@ -391,7 +391,7 @@ namespace SecHUD
             {
                 Action<string> handler = CopyToClipboard;
                 if (handler != null) handler(text);
-                FooterNote = "Copied. Paste it into a search, or a message to someone you trust. Your name, addresses and device IDs were left out.";
+                FooterNote = "Copied, with your name, addresses and device IDs left out. Paste it into a search or a message.";
             }
             catch (Exception ex)
             {

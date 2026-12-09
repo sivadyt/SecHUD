@@ -416,6 +416,8 @@
                                                 </StackPanel>
                                                 <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="6" Margin="0,0,10,12" Visibility="{Binding HasOpenPorts, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock Text="{Binding OpenPorts}" Style="{StaticResource HintText}" Foreground="{StaticResource CyanBrush}" FontSize="13" Margin="0"/>
+                                                    <TextBlock Style="{StaticResource HintText}" Margin="0,2,0,0" Visibility="{Binding HasDoors, Converter={StaticResource BoolToVis}}"
+                                                               Text="Checked from the outside, by trying the most common ports. It is not a full list: this device may have others open. Ports that do the same job count as one door."/>
                                                     <!-- Each open door on this device: what it is for, who can reach it, and whether to keep it -->
                                                     <ItemsControl ItemsSource="{Binding Doors}" Margin="0,4,0,0">
                                                         <ItemsControl.ItemTemplate>
@@ -469,6 +471,8 @@
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0">
+                            <TextBlock Style="{StaticResource HintText}" FontSize="13" Margin="0,0,0,8"
+                                       Text="Every port a program on this PC is listening on, read straight from Windows, so this list is complete. Checking another device from the outside only finds the common ones."/>
                         </StackPanel>
                         <Grid Grid.Row="1" Height="26">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="330"/></Grid.ColumnDefinitions>
@@ -922,12 +926,17 @@
 
             <!-- ================= FOOTER ================= -->
             <Grid Grid.Row="2" Background="{StaticResource BgBrush}">
-                <Rectangle Height="1" VerticalAlignment="Top" Fill="{StaticResource LineBrush}"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
-                    <TextBlock Text="{Binding WatchingText}" Style="{StaticResource SoftText}" FontSize="13" TextWrapping="NoWrap"/>
-                    <TextBlock Text="{Binding FooterNote}" Style="{StaticResource SoftText}" FontSize="13" Foreground="{StaticResource CyanBrush}" Margin="24,0,0,0" MaxWidth="640" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding FooterNote}"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Rectangle Grid.ColumnSpan="3" Height="1" VerticalAlignment="Top" Fill="{StaticResource LineBrush}"/>
+                <TextBlock Grid.Column="0" Text="{Binding WatchingText}" Style="{StaticResource SoftText}" FontSize="13" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="18,0,0,0"/>
+                <!-- The middle column takes what is left, so a long note is cut short with "..." and never runs under the buttons -->
+                <TextBlock Grid.Column="1" Text="{Binding FooterNote}" Style="{StaticResource SoftText}" FontSize="13" Foreground="{StaticResource CyanBrush}" Margin="24,0,16,0" VerticalAlignment="Center"
+                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding FooterNote}"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
                     <Button Style="{StaticResource LinkButton}" Content="EXPORT REPORT" Command="{Binding ExportReportCommand}"/>
                     <Button Style="{StaticResource LinkButton}" Content="EDIT CONFIG FILE" Command="{Binding OpenConfigCommand}"/>
                     <Button Style="{StaticResource LinkButton}" Content="OPEN DATA FOLDER" Command="{Binding OpenFolderCommand}" ToolTip="{Binding DataFolder}"/>

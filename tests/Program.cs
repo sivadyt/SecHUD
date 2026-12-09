@@ -1846,7 +1846,7 @@ static partial class Tests
             CardViewModel port4444 = vm.Cards.First(c => c.Card.Kind == "port");
             port4444.CopyCommand.Execute(null);
             port4444.LookupCommand.Execute(null);
-            Check("Copy puts the plain version on the clipboard and says what was left out", copied != null && copied.StartsWith("SecHUD alert: nc opened a new door on this PC") && vm.FooterNote.StartsWith("Copied."));
+            Check("Copy puts the plain version on the clipboard and says what was left out", copied != null && copied.StartsWith("SecHUD alert: nc opened a new door on this PC") && vm.FooterNote.StartsWith("Copied, with your name, addresses and device IDs left out."));
             Check("Look it up searches for the program and the port, nothing else", opened == "https://www.google.com/search?q=nc%20port%204444" && port4444.HasLookup && !vm.Cards.First(c => c.Card.Kind == "device").HasLookup);
 
             // More details opens the right list.
