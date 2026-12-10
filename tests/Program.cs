@@ -1881,7 +1881,9 @@ static partial class Tests
             Check("Close all asks once, naming every port", questions.Count == 1 && questions[0].StartsWith("Close these 3 ports on the router?") && questions[0].Contains("TCP 17759, TCP 17760, TCP 17761") && closed.Count == 0 && vm.Forwards.Count == 3);
             vm.Confirm = question => true;
             plex.PrimaryCommand.Execute(null);
-            for (int i = 0; i < 100 && vm.Forwards.Count > 0; i++) Thread.Sleep(50);
+            // The list empties a moment before the placard, the note and the timeline entry follow, so wait for all of them.
+            for (int i = 0; i < 100 && (vm.Forwards.Count > 0 || vm.Cards.Any(c => c.Card.Kind == "forward") || !vm.FooterNote.StartsWith("Closed")
+                || !vm.Events.Any(e => (e.RawMessage ?? "").StartsWith("denied 3 router forwards"))); i++) Thread.Sleep(50);
             Check("answering yes closes every one on the router and clears the placard", closed.SequenceEqual(new[] { "TCP 17759", "TCP 17760", "TCP 17761" }) && vm.Forwards.Count == 0
                 && !vm.Cards.Any(c => c.Card.Kind == "forward") && vm.FooterNote == "Closed 3 of 3 ports on the router." && vm.Events.Any(e => e.RawMessage.StartsWith("denied 3 router forwards (Plex Media Server)")));
 
