@@ -90,6 +90,9 @@ namespace SecHUD
         /// </summary>
         [DataMember(Name = "runAsAdmin", Order = 35)] public bool RunAsAdmin { get; set; }
 
+        /// <summary>Where the normal copy of SecHUD lives, noted when administrator mode made its protected copy, so turning the mode off can point "Start with Windows" back at it.</summary>
+        [DataMember(Name = "adminLauncher", Order = 36)] public string AdminLauncher { get; set; }
+
         /// <summary>False until the first-run welcome has been answered.</summary>
         [DataMember(Name = "welcomed", Order = 27)] public bool Welcomed { get; set; }
 

@@ -34,18 +34,42 @@ namespace SecHUD
                 return;
             }
 
-            // One copy at a time: two scanners would fight over the same data files. After an
-            // update the old copy is still closing, so the new one waits for it to let go.
-            // "--elevated" marks a copy that was started again to get administrator rights. The copy that
-            // started it is still closing, so this one waits for it as well.
+            // Administrator mode, when the user has switched it on. "--elevated" marks a copy that was started
+            // again to get the rights, so it never asks twice in a row.
             bool askedForAdmin = Elevation.HasFlag(e.Args);
+            string adminNote = "";
+            try
+            {
+                if (StartInAdminMode(e.Args, askedForAdmin, out adminNote))
+                {
+                    Shutdown();
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("administrator mode", ex);
+            }
+
+            // One copy at a time: two scanners would fight over the same data files. After an update, or
+            // after being started again for administrator rights, the old copy is still closing, so the
+            // new one waits for it to let go.
             bool isFirst = false;
             DateTime giveUp = DateTime.UtcNow.AddSeconds(afterUpdate || askedForAdmin ? 30 : 0);
             while (true)
             {
-                instanceLock = new Mutex(true, @"Local\SecHUD.App", out isFirst);
+                try
+                {
+                    instanceLock = new Mutex(true, @"Local\SecHUD.App", out isFirst);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // A copy with administrator rights holds it, and this copy may not even look at it. Either way one is running.
+                    instanceLock = null;
+                    isFirst = false;
+                }
                 if (isFirst || DateTime.UtcNow >= giveUp) break;
-                instanceLock.Dispose();
+                if (instanceLock != null) instanceLock.Dispose();
                 instanceLock = null;
                 Thread.Sleep(300);
             }
@@ -55,30 +79,6 @@ namespace SecHUD
                     "SecHUD", MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
-            }
-
-            // Administrator mode, when the user has switched it on: start again through Windows' own
-            // permission prompt and close this copy. A no at the prompt just carries on without the rights.
-            string adminNote = "";
-            try
-            {
-                AppConfig startConfig = Store.LoadConfig();
-                if (Elevation.ShouldRelaunch(startConfig != null && startConfig.RunAsAdmin, Elevation.State(), askedForAdmin))
-                {
-                    string outcome = Elevation.Relaunch(System.Reflection.Assembly.GetExecutingAssembly().Location, e.Args);
-                    if (outcome.Length == 0)
-                    {
-                        Shutdown();
-                        return;
-                    }
-                    adminNote = outcome == Elevation.Declined
-                        ? "Windows was not given permission, so SecHUD is running without administrator rights this time."
-                        : "SecHUD could not start as administrator: " + outcome;
-                }
-            }
-            catch (Exception ex)
-            {
-                Store.LogError("administrator mode", ex);
             }
 
             // Clears away what the last update set aside. Does nothing when there is nothing to clear.
@@ -95,6 +95,70 @@ namespace SecHUD
             if (afterUpdate) window.AnnounceUpdated();
             else window.Announce(adminNote);
             if (!startHidden || afterUpdate) window.Show();
+        }
+
+        /// <summary>
+        /// Decides how this copy starts when administrator mode is on. Returns true when another copy has
+        /// been started in its place and this one should close.
+        ///
+        /// A normal copy hands over to the protected copy through its task, and Windows does not ask. The
+        /// first time (or when this copy is newer than the protected one) it asks Windows once, and the copy
+        /// that comes back with the rights makes the protected copy and the tasks, then hands over to it.
+        /// </summary>
+        private static bool StartInAdminMode(string[] args, bool askedForAdmin, out string note)
+        {
+            note = "";
+            AppConfig startConfig = Store.LoadConfig();
+            bool wanted = startConfig != null && startConfig.RunAsAdmin;
+            string state = Elevation.State();
+            string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+
+            if (!wanted)
+            {
+                // The switch is off but a task still started the protected copy: take the tasks away.
+                if (state == Elevation.Elevated && AdminStart.IsProtectedCopy) AdminStart.RemoveTasks();
+                return false;
+            }
+
+            if (state == Elevation.Able && !askedForAdmin)
+            {
+                if (AdminStart.Ready() && !AdminStart.IsStale(self))
+                {
+                    bool tray = args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
+                    string task = tray && AdminStart.Exists(AdminStart.SignInTask) ? AdminStart.SignInTask : AdminStart.OpenTask;
+                    if (AdminStart.Run(task)) return true;
+                }
+                string outcome = Elevation.Relaunch(self, args);
+                if (outcome.Length == 0) return true;
+                note = outcome == Elevation.Declined
+                    ? "Windows was not given permission, so SecHUD is running without administrator rights this time."
+                    : "SecHUD could not start as administrator: " + outcome;
+                return false;
+            }
+
+            if (state == Elevation.Elevated && !AdminStart.IsProtectedCopy)
+            {
+                // A newer copy replaces the protected one, so an older one still running has to close first.
+                AdminStart.StopProtectedCopies();
+                bool atSignIn;
+                try { atSignIn = StartupEntry.IsEnabled(); } catch { atSignIn = false; }
+                string problem = AdminStart.Setup(Updater.AppDir, Elevation.CurrentUserSid(), atSignIn);
+                if (problem.Length > 0)
+                {
+                    note = "Administrator mode is on, but its start without a prompt could not be set up: " + problem;
+                    return false;
+                }
+                startConfig.AdminLauncher = self;
+                Store.Save(Store.ConfigPath, startConfig);
+                try { StartupEntry.SetRunValue(false, null); } catch { } // the task at sign-in replaces it
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AdminStart.ProtectedExe, Elevation.Arguments(args))
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = AdminStart.ProtectedDir
+                });
+                return true;
+            }
+            return false;
         }
 
         /// <summary>The demo keeps its files in a scratch folder and runs next to a real copy without disturbing it.</summary>
@@ -163,8 +227,33 @@ namespace SecHUD
             instanceLock = null;
         }
 
+        /// <summary>
+        /// Administrator mode was switched off while the protected copy was running. A program cannot delete
+        /// itself, so a few seconds after it closes Windows' own command line removes the folder.
+        /// </summary>
+        private void RemoveProtectedCopyIfSwitchedOff()
+        {
+            try
+            {
+                if (selfTest || !AdminStart.IsProtectedCopy || !Elevation.IsElevated) return;
+                AppConfig current = Store.LoadConfig();
+                if (current == null || current.RunAsAdmin) return;
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", AdminStart.CleanupCommand(true))
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = Environment.SystemDirectory
+                });
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("administrator mode", ex);
+            }
+        }
+
         protected override void OnExit(ExitEventArgs e)
         {
+            RemoveProtectedCopyIfSwitchedOff();
             ReleaseInstanceLock();
             base.OnExit(e);
         }

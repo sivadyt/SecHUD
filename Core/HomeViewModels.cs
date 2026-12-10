@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -674,8 +675,9 @@ namespace SecHUD
             string state = Elevation.State();
             AdminMode = on;
             AdminStatus = !on
-                ? (state == Elevation.Elevated ? "Off. This copy was started as administrator by hand." : "Off. SecHUD runs like any other program.")
-                : (state == Elevation.Elevated ? "On. SecHUD has administrator rights now."
+                ? (state == Elevation.Elevated ? "Off. This copy has administrator rights until you close it." : "Off. SecHUD runs like any other program.")
+                : (state == Elevation.Elevated
+                    ? (AdminStart.IsProtectedCopy ? "On. SecHUD has administrator rights, and Windows does not ask at each start." : "On. SecHUD has administrator rights now.")
                     : state == Elevation.Able ? "On, but Windows was not given permission this time. It asks again the next time SecHUD starts."
                     : "On, but this Windows account is not an administrator, so it has no effect here.");
         }
@@ -696,45 +698,92 @@ namespace SecHUD
             try
             {
                 string state = Elevation.State();
-                if (AdminMode)
-                {
-                    SaveAdminMode(false);
-                    SettingsStatus = state == Elevation.Elevated
-                        ? "Administrator mode is off. This copy keeps its rights until you close SecHUD."
-                        : "Administrator mode is off.";
-                    return;
-                }
-
-                if (state == Elevation.Unable)
-                {
-                    if (ShowMessage != null) ShowMessage("This Windows account is not an administrator, so administrator mode cannot be used with it.\n\n"
-                        + "Windows would ask for another person's password, and SecHUD would then watch that person's account instead of yours. SecHUD keeps working as it does now.");
-                    return;
-                }
-
-                bool restart = state == Elevation.Able;
-                string question = "Turn on administrator mode?\n\n"
-                    + "From now on Windows asks for permission every time SecHUD starts, including when it starts with Windows at sign-in. "
-                    + "In return, virus scans and sign-in records work without extra prompts.\n\n"
-                    + "With administrator rights a mistake in SecHUD could change more of this PC, so leave it off unless you want that trade."
-                    + (restart ? "\n\nSecHUD restarts now, and Windows will ask." : "");
-                if (Confirm == null || !Confirm(question)) return;
-
-                SaveAdminMode(true);
-                SettingsStatus = "Administrator mode is on.";
-                if (!restart) return;
-
-                string outcome = RestartAsAdmin == null ? "SecHUD could not restart itself. Close it and open it again." : (RestartAsAdmin() ?? "");
-                if (outcome.Length == 0) return; // the new copy is starting and this one is closing
-                RefreshAdmin();
-                if (outcome == Elevation.Declined) SettingsStatus = "Administrator mode is on. Windows was not given permission just now, so it asks again at the next start.";
-                else if (ShowMessage != null) ShowMessage("Administrator mode is on, but SecHUD could not restart itself.\n\n" + outcome + "\n\nClose SecHUD and open it again.");
+                if (AdminMode) TurnAdminOff(state);
+                else TurnAdminOn(state);
             }
             catch (Exception ex)
             {
                 Store.LogError("administrator mode", ex);
                 SettingsStatus = "Not changed: " + ex.Message;
             }
+        }
+
+        private void TurnAdminOn(string state)
+        {
+            if (state == Elevation.Unable)
+            {
+                if (ShowMessage != null) ShowMessage("This Windows account is not an administrator, so administrator mode cannot be used with it.\n\n"
+                    + "Windows would ask for another person's password, and SecHUD would then watch that person's account instead of yours. SecHUD keeps working as it does now.");
+                return;
+            }
+
+            bool inPlace = state == Elevation.Elevated && AdminStart.IsProtectedCopy;
+            string question = "Turn on administrator mode?\n\n"
+                + "Windows asks for permission once, now. After that SecHUD starts with administrator rights without asking, including at sign-in. "
+                + "Virus scans and sign-in records then work without extra prompts.\n\n"
+                + "To start that way safely, SecHUD keeps a protected copy of itself in Program Files and adds two tasks to Windows' Task Scheduler. Turning the mode off removes them.\n\n"
+                + "With administrator rights a mistake in SecHUD could change more of this PC, so leave it off unless you want that trade."
+                + (inPlace ? "" : "\n\nSecHUD restarts now.");
+            if (Confirm == null || !Confirm(question)) return;
+
+            SaveAdminMode(true);
+            SettingsStatus = "Administrator mode is on.";
+            if (inPlace)
+            {
+                // Already the protected copy (the mode was switched off and on again without closing): only the tasks are missing.
+                bool atSignIn;
+                try { atSignIn = StartupEntry.HasRunValue(); } catch { atSignIn = false; }
+                string problem = AdminStart.Setup(Updater.AppDir, Elevation.CurrentUserSid(), atSignIn);
+                if (problem.Length == 0) { try { StartupEntry.SetRunValue(false, null); } catch { } }
+                else if (ShowMessage != null) ShowMessage("Administrator mode is on, but its start without a prompt could not be set up.\n\n" + problem);
+                return;
+            }
+
+            // The copy that starts with the rights sets everything up, then hands over to the protected copy.
+            string outcome = RestartAsAdmin == null ? "SecHUD could not restart itself. Close it and open it again." : (RestartAsAdmin() ?? "");
+            if (outcome.Length == 0) return; // the new copy is starting and this one is closing
+            RefreshAdmin();
+            if (outcome == Elevation.Declined) SettingsStatus = "Administrator mode is on. Windows was not given permission just now, so it asks again at the next start.";
+            else if (ShowMessage != null) ShowMessage("Administrator mode is on, but SecHUD could not restart itself.\n\n" + outcome + "\n\nClose SecHUD and open it again.");
+        }
+
+        private void TurnAdminOff(string state)
+        {
+            bool atSignIn = AdminStart.Exists(AdminStart.SignInTask);
+            bool setUp = atSignIn || AdminStart.Exists(AdminStart.OpenTask) || File.Exists(AdminStart.ProtectedExe);
+            string launcher = config == null ? "" : (config.AdminLauncher ?? "");
+
+            if (setUp && state == Elevation.Elevated)
+            {
+                AdminStart.RemoveTasks();
+                // The protected copy cannot delete itself while it runs: that happens after it closes. Any other copy can do it now.
+                if (!AdminStart.IsProtectedCopy) AdminStart.RemoveCopy();
+            }
+            else if (setUp)
+            {
+                // Without the rights, the tasks and the protected copy can only be removed through Windows' prompt.
+                if (Confirm == null || !Confirm("Turn off administrator mode?\n\nSecHUD's protected copy and its two tasks are removed. Windows asks for permission once to do that.")) return;
+                string outcome = Elevation.Starter("cmd.exe", AdminStart.CleanupCommand(false)) ?? "";
+                if (outcome.Length > 0)
+                {
+                    SettingsStatus = outcome == Elevation.Declined
+                        ? "Not changed: Windows was not given permission, so administrator mode is still on."
+                        : "Not changed: " + outcome;
+                    return;
+                }
+            }
+
+            // "Start with Windows" goes back to the ordinary entry, pointing at the ordinary copy.
+            if (atSignIn && launcher.Length > 0 && File.Exists(launcher))
+            {
+                try { StartupEntry.SetRunValue(true, StartupEntry.CommandFor(launcher)); } catch (Exception ex) { Store.LogError("startup entry", ex); }
+            }
+            SaveAdminMode(false);
+            SettingsStatus = state == Elevation.Elevated
+                ? "Administrator mode is off. This copy keeps its rights until you close SecHUD. The next time you open it, it runs the normal way."
+                : "Administrator mode is off.";
+            if (atSignIn && (launcher.Length == 0 || !File.Exists(launcher)))
+                SettingsStatus += " Start with Windows is off too: switch it on again after reopening SecHUD.";
         }
     }
 }

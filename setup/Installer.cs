@@ -38,6 +38,11 @@ namespace SecHUD.Setup
         /// <summary>If "Start with Windows" was switched on in an older copy, point it at the new one.</summary>
         void FixStartupEntry(string exePath);
         void RemoveStartupEntry();
+        /// <summary>
+        /// Removes what administrator mode added: the protected copy in Program Files and its two tasks.
+        /// That takes administrator rights, so Windows asks once. Returns false when they are still there.
+        /// </summary>
+        bool RemoveAdminStart();
         void Launch(string exePath);
         /// <summary>Where a previous setup put SecHUD, or "" when it has never been installed.</summary>
         string InstalledDir();
@@ -207,6 +212,14 @@ namespace SecHUD.Setup
                 string dir = TargetDir(options);
                 if (status != null) status("REMOVING SECHUD...");
 
+                // First, because it is the one step that can be refused: nothing else is removed unless this worked,
+                // so the uninstaller is still there to try again.
+                if (!Windows.RemoveAdminStart())
+                {
+                    error = "Windows was not given permission to remove the copy SecHUD's administrator mode keeps in Program Files. Nothing was removed. Run the uninstall again and answer Yes.";
+                    return false;
+                }
+
                 Windows.StopRunningApp();
                 Quietly(() => Windows.RemoveStartupEntry());
                 Quietly(() => Windows.RemoveShortcut(StartMenuShortcut));
@@ -358,6 +371,29 @@ namespace SecHUD.Setup
                 if (key == null || key.GetValue(RunValue) == null) return;
                 key.SetValue(RunValue, "\"" + exePath + "\" --tray");
             }
+        }
+
+        public bool RemoveAdminStart()
+        {
+            // The same folder and task names as Core/AdminStart.cs, which setup does not include.
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SecHUD");
+            string exe = Path.Combine(dir, Updater.ExeName);
+            if (!File.Exists(exe)) return true; // administrator mode was never set up, or is already gone
+            try
+            {
+                string command = "/c \"taskkill /im SecHUD.exe /f & schtasks /delete /tn \"\\SecHUD Open\" /f & schtasks /delete /tn \"\\SecHUD Sign-in\" /f"
+                    + " & ping -n 3 127.0.0.1 >nul & rd /s /q \"" + dir + "\"\"";
+                var start = new ProcessStartInfo("cmd.exe", command) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+                using (Process process = Process.Start(start))
+                {
+                    if (process != null) process.WaitForExit(30000);
+                }
+            }
+            catch
+            {
+                // The user said no at Windows' prompt, or it could not be shown.
+            }
+            return !File.Exists(exe);
         }
 
         public void RemoveStartupEntry()

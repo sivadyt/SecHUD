@@ -1615,6 +1615,8 @@ class FakeSetupSystem : ISetupSystem
     public void UnregisterUninstall() { Calls.Add("unregister"); Installed = ""; }
     public void FixStartupEntry(string exePath) { Calls.Add("startup " + exePath); }
     public void RemoveStartupEntry() { Calls.Add("unstartup"); }
+    public bool AdminStartLeft;
+    public bool RemoveAdminStart() { Calls.Add("unadmin"); return !AdminStartLeft; }
     public void Launch(string exePath) { Calls.Add("launch " + exePath); }
     public string InstalledDir() { return Installed; }
 }
@@ -2578,80 +2580,245 @@ static partial class Tests
             Elevation.StateReader = () => { throw new PlatformNotSupportedException(); };
             Check("an account that cannot be read counts as one that cannot have the rights", Elevation.State() == Elevation.Unable && !Elevation.IsElevated);
 
-            // The switch in Settings.
-            File.Delete(Store.ConfigPath);
-            Elevation.StateReader = () => Elevation.Unable;
-            var vm = new MainViewModel();
-            var asked = new List<string>();
-            var messages = new List<string>();
-            var restarts = new List<string>();
-            bool answer = false;
-            string restartResult = "";
-            vm.Confirm = question => { asked.Add(question); return answer; };
-            vm.ShowMessage = text => messages.Add(text);
-            vm.RestartAsAdmin = () => { restarts.Add("restart"); return restartResult; };
-            Check("administrator mode is off on a new install, and Recommended does not turn it on", !vm.AdminMode && vm.AdminButton == "Turn on" && vm.AdminStatus == "Off. SecHUD runs like any other program."
-                && !AppConfig.CreateNew().RunAsAdmin && !Store.LoadConfig().RunAsAdmin && vm.IsRecommended);
+            // The protected copy and its tasks, with a stand-in for Windows' task tool.
+            string root = Path.Combine(Path.GetTempPath(), "sechud-admin-" + Guid.NewGuid().ToString("N"));
+            string launcherDir = Path.Combine(root, "launcher");
+            string protectedDir = Path.Combine(root, "Program Files", "SecHUD");
+            Directory.CreateDirectory(launcherDir);
+            File.WriteAllText(Path.Combine(launcherDir, Updater.ExeName), "the program");
+            File.WriteAllText(Path.Combine(launcherDir, "LICENSE"), "MIT");
+            File.WriteAllText(Path.Combine(launcherDir, "notes.txt"), "not part of the program");
+            var tasks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var toolCalls = new List<string>();
+            var taskXml = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var locked = new List<string>();
+            bool toolWorks = true;
+            Func<string, string> named = arguments => { int a = arguments.IndexOf("/tn \"") + 5; return arguments.Substring(a, arguments.IndexOf('"', a) - a); };
+            Func<string, int> realTool = AdminStart.TaskTool;
+            Action<string> realProtector = AdminStart.Protector;
+            AdminStart.ProtectedDirOverride = protectedDir;
+            AdminStart.Protector = dir => locked.Add(dir);
+            Updater.AppDirOverride = launcherDir;
+            AdminStart.TaskTool = arguments =>
+            {
+                toolCalls.Add(arguments);
+                if (!toolWorks) return 1;
+                string name = named(arguments);
+                if (arguments.StartsWith("/query")) return tasks.Contains(name) ? 0 : 1;
+                if (arguments.StartsWith("/run")) return tasks.Contains(name) ? 0 : 1;
+                if (arguments.StartsWith("/delete")) return tasks.Remove(name) ? 0 : 1;
+                if (arguments.StartsWith("/create"))
+                {
+                    int f = arguments.IndexOf("/xml \"") + 6;
+                    taskXml[name] = File.ReadAllText(arguments.Substring(f, arguments.IndexOf('"', f) - f));
+                    tasks.Add(name);
+                    return 0;
+                }
+                return 1;
+            };
+            try
+            {
+                string xml = AdminStart.TaskXml("C:\\Program Files\\SecHUD\\SecHUD.exe", "--tray", "S-1-5-21-1-2-3-1001", true, "Starts SecHUD & more");
+                Check("the sign-in task runs as this user with the highest rights, on battery too, with no time limit",
+                    xml.Contains("<LogonTrigger><Enabled>true</Enabled><UserId>S-1-5-21-1-2-3-1001</UserId></LogonTrigger>") && xml.Contains("<RunLevel>HighestAvailable</RunLevel>")
+                    && xml.Contains("<LogonType>InteractiveToken</LogonType>") && xml.Contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>")
+                    && xml.Contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>") && xml.Contains("<Command>C:\\Program Files\\SecHUD\\SecHUD.exe</Command><Arguments>--tray</Arguments>")
+                    && xml.Contains("<WorkingDirectory>C:\\Program Files\\SecHUD</WorkingDirectory>") && xml.Contains("Starts SecHUD &amp; more"));
+                string open = AdminStart.TaskXml("C:\\Program Files\\SecHUD\\SecHUD.exe", "", "S-1-5-21-1-2-3-1001", false, "Opens it");
+                Check("the task that opens SecHUD has no trigger and no arguments", !open.Contains("LogonTrigger") && !open.Contains("<Arguments>") && open.Contains("<AllowStartOnDemand>true</AllowStartOnDemand>"));
+                Check("the task file is well-formed", System.Xml.Linq.XDocument.Parse(xml.Substring(xml.IndexOf("<Task"))).Root.Name.LocalName == "Task"
+                    && System.Xml.Linq.XDocument.Parse(open.Substring(open.IndexOf("<Task"))).Root.Name.LocalName == "Task");
 
-            vm.ToggleAdminCommand.Execute(null);
-            Check("a standard account is told why it cannot be used, and nothing is changed", messages.Count == 1 && messages[0].StartsWith("This Windows account is not an administrator")
-                && asked.Count == 0 && !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && restarts.Count == 0);
+                Check("nothing is ready before it is set up", !AdminStart.Ready() && !AdminStart.IsProtectedCopy && !AdminStart.Exists(AdminStart.OpenTask));
+                string problem = AdminStart.Setup(launcherDir, "S-1-5-21-1-2-3-1001", true);
+                Check("setting up makes the protected copy, locks its folder and adds both tasks", problem == "" && File.ReadAllText(AdminStart.ProtectedExe) == "the program"
+                    && File.Exists(Path.Combine(protectedDir, "LICENSE")) && !File.Exists(Path.Combine(protectedDir, "notes.txt")) && locked.SequenceEqual(new[] { protectedDir })
+                    && tasks.SetEquals(new[] { AdminStart.OpenTask, AdminStart.SignInTask }) && AdminStart.Ready());
+                Check("both tasks start the protected copy, never the one in the user's own folder", taskXml[AdminStart.OpenTask].Contains("<Command>" + AdminStart.ProtectedExe + "</Command>")
+                    && taskXml[AdminStart.SignInTask].Contains("<Command>" + AdminStart.ProtectedExe + "</Command>") && !taskXml[AdminStart.OpenTask].Contains(launcherDir)
+                    && taskXml[AdminStart.SignInTask].Contains("<Arguments>--tray</Arguments>") && !taskXml[AdminStart.OpenTask].Contains("LogonTrigger"));
+                Check("SecHUD's own two tasks are known to its startup watch", AdminStart.AutorunKeys.SequenceEqual(new[] { "task|\\SecHUD Open", "task|\\SecHUD Sign-in" }));
+                Check("a task can be started by name", AdminStart.Run(AdminStart.OpenTask) && toolCalls.Last() == "/run /tn \"\\SecHUD Open\"" && !AdminStart.Run("\\Not there"));
 
-            Elevation.StateReader = () => Elevation.Able;
-            vm.ToggleAdminCommand.Execute(null);
-            Check("turning it on says what it costs and asks first", asked.Count == 1 && asked[0].StartsWith("Turn on administrator mode?") && asked[0].Contains("every time SecHUD starts")
-                && asked[0].Contains("at sign-in") && asked[0].EndsWith("SecHUD restarts now, and Windows will ask.") && !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && restarts.Count == 0);
+                AdminStart.SetSignIn(false, "S-1-5-21-1-2-3-1001");
+                Check("start with Windows off removes only the sign-in task", tasks.SetEquals(new[] { AdminStart.OpenTask }) && AdminStart.Ready());
+                Check("without start with Windows, setting up adds only the task that opens it", AdminStart.Setup(launcherDir, "S-1-5-21-1-2-3-1001", false) == "" && tasks.SetEquals(new[] { AdminStart.OpenTask }));
 
-            answer = true;
-            vm.ToggleAdminCommand.Execute(null);
-            Check("a yes saves the switch and restarts through Windows' prompt", vm.AdminMode && vm.AdminButton == "Turn off" && Store.LoadConfig().RunAsAdmin && restarts.Count == 1
-                && vm.Events.Any(e => (e.RawMessage ?? e.Message ?? "").Contains("administrator mode turned on")));
-            Check("Recommended still counts as Recommended with the switch on", vm.IsRecommended && Store.LoadConfig().MatchesRecommended());
+                toolWorks = false;
+                Check("a task Windows will not add is reported", AdminStart.Setup(launcherDir, "S-1-5-21-1-2-3-1001", true) == "Windows would not add the task that opens SecHUD.");
+                toolWorks = true;
+                Check("a folder with no program in it is reported", AdminStart.Setup(Path.Combine(root, "empty"), "S-1-5-21-1-2-3-1001", false) == "SecHUD could not find its own program file.");
 
-            vm.ToggleAdminCommand.Execute(null);
-            Check("turning it off needs no question and is saved", !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && asked.Count == 2 && vm.SettingsStatus == "Administrator mode is off."
-                && vm.AdminStatus == "Off. SecHUD runs like any other program.");
+                // When the protected copy is out of date.
+                var v1 = new Version(0, 9, 4, 0); var v2 = new Version(0, 9, 5, 0);
+                DateTime early = new DateTime(2026, 12, 1), late = new DateTime(2026, 12, 9);
+                Check("a newer copy replaces the protected one, an older one never does", AdminStart.IsStale(v2, v1, false, early, late) && !AdminStart.IsStale(v1, v2, false, late, early)
+                    && !AdminStart.IsStale(v1, v1, true, late, early) && AdminStart.IsStale(v1, v1, false, late, early) && !AdminStart.IsStale(v1, v1, false, early, late)
+                    && !AdminStart.IsStale(null, v1, false, late, early) && !AdminStart.IsStale(v1, null, false, late, early));
 
-            restartResult = Elevation.Declined;
-            vm.ToggleAdminCommand.Execute(null);
-            Check("a no at Windows' prompt keeps the switch on and says it will ask again", vm.AdminMode && Store.LoadConfig().RunAsAdmin && restarts.Count == 2
-                && vm.SettingsStatus.StartsWith("Administrator mode is on. Windows was not given permission just now") && vm.AdminStatus.StartsWith("On, but Windows was not given permission this time."));
+                string cleanup = AdminStart.CleanupCommand(false);
+                Check("the clean-up removes both tasks and only the SecHUD folder", cleanup.Contains("schtasks /delete /tn \"\\SecHUD Open\" /f") && cleanup.Contains("schtasks /delete /tn \"\\SecHUD Sign-in\" /f")
+                    && cleanup.EndsWith("rd /s /q \"" + protectedDir + "\"\"") && !cleanup.Contains("ping") && AdminStart.CleanupCommand(true).Contains("ping -n 4 127.0.0.1 >nul & schtasks"));
+                AdminStart.ProtectedDirOverride = Path.Combine(root, "Program Files");
+                Check("it never deletes a folder that is not called SecHUD", !AdminStart.CleanupCommand(false).Contains("rd /s"));
+                AdminStart.RemoveCopy();
+                Check("and neither does the direct removal", Directory.Exists(Path.Combine(root, "Program Files")));
+                AdminStart.ProtectedDirOverride = protectedDir;
 
-            // Saving the other settings must not lose the switch.
-            vm.SaveSettingsCommand.Execute(null);
-            vm.UseCustomCommand.Execute(null);
-            vm.UseRecommendedCommand.Execute(null);
-            Check("saving settings and switching between Recommended and Custom keep the switch", Store.LoadConfig().RunAsAdmin && vm.AdminMode);
+                // The switch in Settings.
+                AdminStart.RemoveTasks();
+                AdminStart.RemoveCopy();
+                Check("removing takes the tasks and the copy away", tasks.Count == 0 && !Directory.Exists(protectedDir) && !AdminStart.Ready());
+                File.Delete(Store.ConfigPath);
+                Elevation.StateReader = () => Elevation.Unable;
+                var vm = new MainViewModel();
+                var asked = new List<string>();
+                var messages = new List<string>();
+                var restarts = new List<string>();
+                bool answer = false;
+                string restartResult = "";
+                vm.Confirm = question => { asked.Add(question); return answer; };
+                vm.ShowMessage = text => messages.Add(text);
+                vm.RestartAsAdmin = () => { restarts.Add("restart"); return restartResult; };
+                Check("administrator mode is off on a new install, and Recommended does not turn it on", !vm.AdminMode && vm.AdminButton == "Turn on" && vm.AdminStatus == "Off. SecHUD runs like any other program."
+                    && !AppConfig.CreateNew().RunAsAdmin && !Store.LoadConfig().RunAsAdmin && vm.IsRecommended);
 
-            // Already running as administrator (started that way by hand): nothing to restart.
-            vm.ToggleAdminCommand.Execute(null);
-            Elevation.StateReader = () => Elevation.Elevated;
-            var admin = new MainViewModel();
-            admin.Confirm = question => { asked.Add(question); return true; };
-            admin.RestartAsAdmin = () => { restarts.Add("restart"); return ""; };
-            Check("a copy started as administrator by hand says so", !admin.AdminMode && admin.AdminStatus == "Off. This copy was started as administrator by hand.");
-            int before = restarts.Count;
-            admin.ToggleAdminCommand.Execute(null);
-            Check("with the rights already there, turning it on does not restart", admin.AdminMode && restarts.Count == before && !asked.Last().Contains("restarts now")
-                && admin.AdminStatus == "On. SecHUD has administrator rights now." && admin.SettingsStatus == "Administrator mode is on.");
-            admin.ToggleAdminCommand.Execute(null);
-            Check("turning it off while it has the rights says they last until SecHUD is closed", !admin.AdminMode && admin.SettingsStatus == "Administrator mode is off. This copy keeps its rights until you close SecHUD.");
+                vm.ToggleAdminCommand.Execute(null);
+                Check("a standard account is told why it cannot be used, and nothing is changed", messages.Count == 1 && messages[0].StartsWith("This Windows account is not an administrator")
+                    && asked.Count == 0 && !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && restarts.Count == 0);
 
-            // The demo never changes it.
-            File.Delete(Store.ConfigPath);
-            Elevation.StateReader = () => Elevation.Able;
-            var demo = new MainViewModel();
-            demo.LoadDemo();
-            demo.Confirm = question => true;
-            demo.RestartAsAdmin = () => { restarts.Add("demo"); return ""; };
-            demo.ToggleAdminCommand.Execute(null);
-            Check("the demo never switches administrator mode or restarts", !demo.AdminMode && !restarts.Contains("demo") && demo.FooterNote.StartsWith("Demo:"));
+                Elevation.StateReader = () => Elevation.Able;
+                vm.ToggleAdminCommand.Execute(null);
+                Check("turning it on says what it does to the PC and asks first", asked.Count == 1 && asked[0].StartsWith("Turn on administrator mode?") && asked[0].Contains("Windows asks for permission once")
+                    && asked[0].Contains("protected copy of itself in Program Files") && asked[0].Contains("two tasks") && asked[0].EndsWith("SecHUD restarts now.")
+                    && !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && restarts.Count == 0);
+
+                answer = true;
+                vm.ToggleAdminCommand.Execute(null);
+                Check("a yes saves the switch and restarts through Windows' prompt", vm.AdminMode && vm.AdminButton == "Turn off" && Store.LoadConfig().RunAsAdmin && restarts.Count == 1
+                    && vm.Events.Any(e => (e.RawMessage ?? e.Message ?? "").Contains("administrator mode turned on")));
+                Check("Recommended still counts as Recommended with the switch on", vm.IsRecommended && Store.LoadConfig().MatchesRecommended());
+
+                // Saving the other settings must not lose the switch.
+                vm.SaveSettingsCommand.Execute(null);
+                vm.UseCustomCommand.Execute(null);
+                vm.UseRecommendedCommand.Execute(null);
+                Check("saving settings and switching between Recommended and Custom keep the switch", Store.LoadConfig().RunAsAdmin && vm.AdminMode);
+
+                asked.Clear();
+                vm.ToggleAdminCommand.Execute(null);
+                Check("with nothing set up yet, turning it off needs no question", !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && asked.Count == 0 && vm.SettingsStatus == "Administrator mode is off.");
+
+                restartResult = Elevation.Declined;
+                vm.ToggleAdminCommand.Execute(null);
+                Check("a no at Windows' prompt keeps the switch on and says it will ask again", vm.AdminMode && Store.LoadConfig().RunAsAdmin && restarts.Count == 2
+                    && vm.SettingsStatus.StartsWith("Administrator mode is on. Windows was not given permission just now") && vm.AdminStatus.StartsWith("On, but Windows was not given permission this time."));
+
+                // Turning it off from a copy without the rights, once the protected copy exists: Windows has to be asked.
+                AdminStart.Setup(launcherDir, "S-1-5-21-1-2-3-1001", true);
+                var elevatedRuns = new List<string>();
+                string cleanupResult = Elevation.Declined;
+                Elevation.Starter = (exe, arguments) => { elevatedRuns.Add(exe + " " + arguments); return cleanupResult; };
+                asked.Clear();
+                vm.ToggleAdminCommand.Execute(null);
+                Check("turning it off without the rights explains the one prompt", asked.Count == 1 && asked[0].StartsWith("Turn off administrator mode?") && asked[0].Contains("Windows asks for permission once")
+                    && elevatedRuns.Count == 1 && elevatedRuns[0].StartsWith("cmd.exe /c \"schtasks /delete"));
+                Check("a no there leaves administrator mode on, and says so", vm.AdminMode && Store.LoadConfig().RunAsAdmin && vm.SettingsStatus == "Not changed: Windows was not given permission, so administrator mode is still on.");
+                cleanupResult = "";
+                vm.ToggleAdminCommand.Execute(null);
+                Check("a yes there turns it off", !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && elevatedRuns.Count == 2);
+
+                // The protected copy itself, with the rights.
+                AdminStart.Setup(launcherDir, "S-1-5-21-1-2-3-1001", true);
+                Updater.AppDirOverride = protectedDir;
+                Elevation.StateReader = () => Elevation.Elevated;
+                AppConfig on = Store.LoadConfig();
+                on.RunAsAdmin = true;
+                on.AdminLauncher = Path.Combine(root, "gone", Updater.ExeName);
+                Store.Save(Store.ConfigPath, on);
+                File.Delete(Store.DevicesPath); // a first run: the welcome is shown and nothing is scanned
+                var admin = new MainViewModel();
+                admin.Start();
+                admin.Confirm = question => { asked.Add(question); return true; };
+                admin.RestartAsAdmin = () => { restarts.Add("restart"); return ""; };
+                Check("the protected copy knows what it is", AdminStart.IsProtectedCopy && admin.AdminMode && admin.AdminStatus == "On. SecHUD has administrator rights, and Windows does not ask at each start.");
+                admin.ToggleAdminCommand.Execute(null);
+                Check("turning it off there removes the tasks at once and leaves the copy until SecHUD closes", !admin.AdminMode && !Store.LoadConfig().RunAsAdmin && tasks.Count == 0 && File.Exists(AdminStart.ProtectedExe)
+                    && admin.SettingsStatus.StartsWith("Administrator mode is off. This copy keeps its rights until you close SecHUD.")
+                    && admin.SettingsStatus.EndsWith("Start with Windows is off too: switch it on again after reopening SecHUD.") && admin.AdminStatus == "Off. This copy has administrator rights until you close it.");
+                int before = restarts.Count;
+                asked.Clear();
+                admin.ToggleAdminCommand.Execute(null);
+                Check("turning it back on there puts the task back without a restart", admin.AdminMode && restarts.Count == before && asked.Count == 1 && !asked[0].Contains("restarts now")
+                    && tasks.Contains(AdminStart.OpenTask) && Store.LoadConfig().RunAsAdmin);
+                admin.Shutdown();
+
+                // The demo never changes it.
+                Updater.AppDirOverride = launcherDir;
+                File.Delete(Store.ConfigPath);
+                Elevation.StateReader = () => Elevation.Able;
+                var demo = new MainViewModel();
+                demo.LoadDemo();
+                demo.Confirm = question => true;
+                demo.RestartAsAdmin = () => { restarts.Add("demo"); return ""; };
+                demo.ToggleAdminCommand.Execute(null);
+                Check("the demo never switches administrator mode or restarts", !demo.AdminMode && !restarts.Contains("demo") && demo.FooterNote.StartsWith("Demo:"));
+
+                // Uninstalling removes what administrator mode added, and stops if Windows refuses.
+                ISetupSystem realSetup = Installer.Windows;
+                var refusing = new FakeSetupSystem { AdminStartLeft = true };
+                try
+                {
+                    Installer.Windows = refusing;
+                    string uninstallError;
+                    bool removed = Installer.Uninstall(new SetupOptions { Dir = Path.Combine(root, "installed") }, null, out uninstallError);
+                    Check("an uninstall that may not remove the protected copy removes nothing and says how to finish", !removed && uninstallError.StartsWith("Windows was not given permission")
+                        && uninstallError.Contains("Nothing was removed") && refusing.Calls.SequenceEqual(new[] { "unadmin" }));
+                }
+                finally { Installer.Windows = realSetup; }
+            }
+            finally
+            {
+                AdminStart.TaskTool = realTool;
+                AdminStart.Protector = realProtector;
+                AdminStart.ProtectedDirOverride = null;
+                Updater.AppDirOverride = null;
+                try { Directory.Delete(root, true); } catch { }
+            }
         }
         finally
         {
             Elevation.StateReader = realState;
             Elevation.Starter = realStarter;
             File.Delete(Store.ConfigPath);
+        }
+
+        // On the build machine, which has administrator rights: the real Task Scheduler and real folder permissions.
+        // The task is a harmless one with a made-up name, and it is removed again straight away.
+        if (Path.DirectorySeparatorChar == '\\' && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && Elevation.IsElevated)
+        {
+            string name = "\\SecHUD build check " + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            bool added = AdminStart.Register(name, AdminStart.TaskXml(cmd, "/c exit 0", Elevation.CurrentUserSid(), true, "A check by SecHUD's build. Safe to delete."));
+            bool seen = AdminStart.Exists(name);
+            bool ran = AdminStart.Run(name);
+            bool gone = AdminStart.Delete(name) && !AdminStart.Exists(name);
+            Console.WriteLine("INFO  real Task Scheduler: added " + added + ", found " + seen + ", ran " + ran + ", removed " + gone);
+            Check("Windows accepts the task SecHUD writes, finds it and removes it", added && seen && gone);
+            bool openOnly = AdminStart.Register(name, AdminStart.TaskXml(cmd, "", Elevation.CurrentUserSid(), false, "A check by SecHUD's build. Safe to delete."));
+            Check("and the one with no trigger and no arguments", openOnly && AdminStart.Delete(name));
+
+            string folder = Path.Combine(Path.GetTempPath(), "sechud-protect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                bool before = AdminStart.IsProtected(folder);
+                AdminStart.Protector(folder);
+                File.WriteAllText(Path.Combine(folder, "inside.txt"), "x");
+                Console.WriteLine("INFO  folder permissions: an ordinary temp folder protected " + before + ", after locking " + AdminStart.IsProtected(folder));
+                Check("a locked folder leaves ordinary users no way to change it", !before && AdminStart.IsProtected(folder));
+            }
+            finally { try { Directory.Delete(folder, true); } catch { } }
         }
 
         // On Windows, ask the real account. Nothing is started.
@@ -2909,7 +3076,7 @@ static partial class Tests
             Check("the uninstaller finds where SecHUD was installed", Installer.TargetDir(new SetupOptions { Uninstall = true }) == Path.GetFullPath(dir));
             bool removed = Installer.Uninstall(new SetupOptions { Uninstall = true }, null, out error);
             Check("uninstall removes the program, its shortcuts, its startup entry and its Windows entry", removed && !File.Exists(exe) && !File.Exists(exe + ".old") && !File.Exists(Path.Combine(dir, "Uninstall.exe")) && !File.Exists(Path.Combine(dir, "README.md"))
-                && system.Calls.SequenceEqual(new[] { "stop", "unstartup", "unshortcut " + Installer.StartMenuShortcut, "unshortcut " + Installer.DesktopShortcut, "unregister" }));
+                && system.Calls.SequenceEqual(new[] { "unadmin", "stop", "unstartup", "unshortcut " + Installer.StartMenuShortcut, "unshortcut " + Installer.DesktopShortcut, "unregister" }));
             Check("it only deletes its own files, and keeps your settings unless asked", File.ReadAllText(Path.Combine(dir, "my-notes.txt")) == "mine" && File.Exists(Path.Combine(data, "config.json")));
 
             File.Delete(Path.Combine(dir, "my-notes.txt"));

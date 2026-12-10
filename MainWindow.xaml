@@ -953,7 +953,7 @@
                                         <TextBlock Text="Administrator mode" Style="{StaticResource SectionHead}"/>
                                         <TextBlock Text="{Binding AdminStatus}" Foreground="White" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"/>
                                         <TextBlock Style="{StaticResource SoftText}" Margin="0,6,0,0"
-                                                   Text="With it on, Windows asks for permission every time SecHUD starts, including at sign-in. In return, virus scans and sign-in records work without extra prompts. Leave it off unless you want that."/>
+                                                   Text="With it on, SecHUD starts with administrator rights, so virus scans and sign-in records work without extra prompts. Windows asks once when you turn it on, and not at each start. Leave it off unless you want that."/>
                                         <Button Style="{StaticResource OutlineButton}" Content="{Binding AdminButton}" Command="{Binding ToggleAdminCommand}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
                                     </StackPanel>
                                 </Border>

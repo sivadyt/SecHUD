@@ -356,13 +356,22 @@ switch. Switching to Recommended always asks first and lists exactly what will c
 SecHUD normally runs like any other program, without administrator rights. Settings has a
 switch for people who want it to have them. It is off unless you turn it on.
 
-- With it on, SecHUD starts again through Windows' own permission prompt every time it opens,
-  including when it starts with Windows at sign-in. Say no and it carries on without the rights.
 - What you get: virus scans and the sign-in records work without their own prompts.
 - What it costs: a mistake in SecHUD could then change more of the PC. That is why it is a choice.
-- SecHUD never sets up a silent way to start with full rights. The program lives in a folder
-  your own programs can write to, so a silent route would let anything running as you borrow
-  those rights. Windows asks every time on purpose.
+- Windows asks for permission once, when you turn it on. After that SecHUD starts with the
+  rights without asking, when you open it and at sign-in.
+- How that works: Windows only lets a program skip its prompt when an administrator arranged it
+  beforehand. SecHUD puts a copy of itself in `C:\Program Files\SecHUD`, where only
+  administrators can change files, and adds two tasks to the Task Scheduler ("SecHUD Open" and
+  "SecHUD Sign-in") that start that copy with the highest rights. Opening SecHUD the usual way
+  runs the first task.
+- Why a second copy: the normal install folder can be written to by any program running as
+  you. Starting that copy with full rights and no prompt would hand those rights to anything
+  that swapped the file. The protected copy cannot be swapped without administrator rights.
+- The protected copy updates itself with the one-click update. If you install a newer SecHUD
+  over it, Windows asks once so the protected copy can be replaced.
+- Turning the switch off removes the tasks and the protected copy. So does uninstalling SecHUD.
+  Windows asks once for that when SecHUD is not running with the rights.
 - On a Windows account that is not an administrator the switch cannot be turned on. Windows
   would ask for someone else's password, and SecHUD would then watch that person's account.
 - While it has the rights, SecHUD opens web pages and reports through the desktop, so the
@@ -481,7 +490,7 @@ leaves your network. Exported reports leave out your public address.
 | `Core/Guide.cs` | The plain-words text: placards, ports explained, the first-scan review |
 | `Core/Defender.cs` | Virus scans and the caught list, through Windows Defender |
 | `Core/PcCare.cs` | Crashed programs, junk files and the installed program list |
-| `Core/Elevation.cs` | Administrator mode: when to ask Windows, and opening pages safely with those rights |
+| `Core/Elevation.cs`, `Core/AdminStart.cs` | Administrator mode: asking Windows for the rights, the protected copy and its tasks, and opening pages safely |
 | `Core/ViewModels.cs`, `Core/HomeViewModels.cs`, `Core/CareViewModels.cs`, `Core/PcCareViewModels.cs` | What the window binds to, and the scan loop |
 | `MainWindow.xaml`, `App.xaml` | The window and its theme |
 | `tests/` | Automated tests and the live test script |

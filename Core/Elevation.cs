@@ -10,12 +10,11 @@ using System.Security.Principal;
 namespace SecHUD
 {
     /// <summary>
-    /// Administrator mode: an optional switch that makes SecHUD ask Windows for administrator rights
-    /// each time it starts. It is off unless the user turns it on.
+    /// Administrator mode: an optional switch that makes SecHUD run with administrator rights. It is
+    /// off unless the user turns it on.
     ///
-    /// SecHUD asks through Windows' own permission prompt every time. It does not set up a way to
-    /// start with full rights silently: the program lives in a folder the user's own programs can write
-    /// to, so a silent route would let anything running as the user borrow those rights.
+    /// This class knows what rights the program has and how to ask Windows for more through its own
+    /// permission prompt. AdminStart holds the part that lets later starts skip the prompt safely.
     /// </summary>
     public static class Elevation
     {
@@ -44,6 +43,16 @@ namespace SecHUD
         public static bool IsElevated
         {
             get { return State() == Elevated; }
+        }
+
+        /// <summary>The Windows ID of the account SecHUD runs as, or "" where it cannot be read.</summary>
+        public static string CurrentUserSid()
+        {
+            try
+            {
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent()) { return identity.User == null ? "" : identity.User.Value; }
+            }
+            catch { return ""; }
         }
 
         /// <summary>

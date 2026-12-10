@@ -752,7 +752,7 @@ namespace SecHUD
 
             // "Start with Windows" always points at this copy, wherever it was installed or moved to,
             // so the autorun watch must never flag the program's own entry.
-            try { if (StartupEntry.IsEnabled()) TrustOwnStartupEntry(); } catch { }
+            try { if (AdminStart.IsProtectedCopy || StartupEntry.IsEnabled()) TrustOwnStartupEntry(); } catch { }
 
             if (firstRun)
             {
@@ -2314,12 +2314,16 @@ namespace SecHUD
             {
                 List<string> known = Store.Load<List<string>>(Store.AutorunsPath);
                 if (known == null) return; // no baseline yet: the first scan will include it
-                string key = StartupEntry.AutorunKey;
-                if (!known.Contains(key, StringComparer.OrdinalIgnoreCase))
+                // The protected copy starts through its own two tasks. Any other copy starts through its Run entry.
+                string[] keys = AdminStart.IsProtectedCopy ? AdminStart.AutorunKeys : new[] { StartupEntry.AutorunKey };
+                bool added = false;
+                foreach (string key in keys)
                 {
+                    if (known.Contains(key, StringComparer.OrdinalIgnoreCase)) continue;
                     known.Add(key);
-                    Store.Save(Store.AutorunsPath, known);
+                    added = true;
                 }
+                if (added) Store.Save(Store.AutorunsPath, known);
             }
             catch (Exception ex)
             {
