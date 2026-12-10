@@ -15,6 +15,8 @@ namespace SecHUD
         public string Verdict { get; set; }
         public bool Repeating { get; set; }
         public ICommand AdviceCommand { get; set; }
+        /// <summary>Opens the browser on a web search for this program crashing.</summary>
+        public ICommand LookUpCommand { get; set; }
     }
 
     public class ProgramRowViewModel
@@ -168,13 +170,27 @@ namespace SecHUD
             foreach (CrashRow row in PcCare.SummarizeCrashes(crashes, now).Take(12))
             {
                 string advice = row.Program + "\n\n" + row.Advice;
+                string program = row.Program;
+                bool onlyHangs = row.OnlyHangs;
                 Crashes.Add(new CrashViewModel
                 {
                     Program = row.Program, Sentence = row.Sentence, Verdict = row.Verdict, Repeating = row.Repeating,
-                    AdviceCommand = new RelayCommand(o => { if (ShowMessage != null) ShowMessage(advice); })
+                    AdviceCommand = new RelayCommand(o => { if (ShowMessage != null) ShowMessage(advice); }),
+                    LookUpCommand = new RelayCommand(o => LookUpCrash(program, onlyHangs))
                 });
             }
             CrashNote = Crashes.Count == 0 ? "No program crashed in the last 7 days." : "";
+        }
+
+        /// <summary>Opens the browser on a web search for this program crashing. Nothing is searched before this is pressed.</summary>
+        private void LookUpCrash(string program, bool onlyHangs)
+        {
+            string windows;
+            try { windows = PcCare.WindowsName() ?? ""; } catch { windows = ""; }
+            string search = PcCare.LookupUrl(program, onlyHangs, windows);
+            if (search.Length == 0) return;
+            OpenPage(search);
+            FooterNote = "Opened a web search in your browser.";
         }
 
         private void ShowJunk()

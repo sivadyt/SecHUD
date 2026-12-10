@@ -316,6 +316,10 @@ open it, and nothing is changed until you press a button.
 
 - **Crashed programs** come from Windows' own crash records for the last 7 days. One crash is a
   one-off. Three or more and the row says the program keeps crashing, with what to try.
+  **Look it up** opens your browser on a web search for that program crashing, so you can see
+  why it happens and whether other people have the same problem. The search holds the
+  program's name, "keeps crashing" or "not responding", and Windows 10 or 11. Nothing else
+  about the PC is in it, and nothing is searched until you press it.
 - **Junk files** are two things only: temporary files older than a day, and the Recycle Bin.
   Clean up lists what will go and asks first. Files a program is still using are skipped.
   SecHUD does not clean the registry and does not touch Windows' own update leftovers.

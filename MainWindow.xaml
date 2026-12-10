@@ -804,7 +804,7 @@
                     <!-- Crashed programs -->
                     <DockPanel LastChildFill="False" Margin="0,26,0,6">
                         <TextBlock DockPanel.Dock="Left" Text="Crashed programs, last 7 days" Style="{StaticResource SectionHead}"/>
-                        <TextBlock DockPanel.Dock="Right" Text="From Windows' own crash records" Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
+                        <TextBlock DockPanel.Dock="Right" Text="From Windows' own crash records. Look it up searches the web for the program's name." Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
                     </DockPanel>
                     <TextBlock Text="{Binding CrashNote}" Style="{StaticResource SoftText}" FontSize="15" Foreground="{StaticResource CyanBrush}"
                                Visibility="{Binding HasCrashNote, Converter={StaticResource BoolToVis}}"/>
@@ -813,7 +813,7 @@
                             <DataTemplate>
                                 <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,8">
                                     <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="{Binding Program}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip="{Binding Program}" Margin="0,0,16,0" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="1" Text="{Binding Sentence}" Style="{StaticResource BodyText}" Margin="0,0,16,0" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="2" Text="{Binding Verdict}" FontSize="15" VerticalAlignment="Center">
@@ -830,7 +830,9 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <Button Grid.Column="3" Style="{StaticResource TextLinkButton}" Content="What to try" Command="{Binding AdviceCommand}"/>
+                                        <Button Grid.Column="3" Style="{StaticResource TextLinkButton}" Content="Look it up" Command="{Binding LookUpCommand}" Margin="0,0,22,0"
+                                                ToolTip="Opens your browser and searches the web for this program crashing, so you can see why it happens and whether other people have the same problem"/>
+                                        <Button Grid.Column="4" Style="{StaticResource TextLinkButton}" Content="What to try" Command="{Binding AdviceCommand}"/>
                                     </Grid>
                                 </Border>
                             </DataTemplate>

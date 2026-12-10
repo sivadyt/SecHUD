@@ -2298,6 +2298,17 @@ static partial class Tests
         Check("a single hang is a one-off, in plain words", rows[1].Program == "Spotify" && !rows[1].Repeating && rows[1].Verdict == "One-off"
             && rows[1].Sentence == "Stopped responding once. Last time yesterday at 1:00 PM." && rows[1].Advice.StartsWith("One crash is normally nothing"));
         Check("no crashes gives no rows", PcCare.SummarizeCrashes(null, now).Count == 0 && PcCare.SummarizeCrashes(new List<CrashEvent>(), now).Count == 0);
+
+        // Look it up.
+        Check("the search words are the program's name in quotes, what it did, and which Windows", PcCare.LookupQuery("League of Legends", false, "Windows 11") == "\"League of Legends\" keeps crashing Windows 11"
+            && PcCare.LookupQuery("Riot Client", true, "Windows 10") == "\"Riot Client\" not responding Windows 10" && PcCare.LookupQuery(" ESDDiscord ", false, "") == "\"ESDDiscord\" keeps crashing");
+        Check("a program that only ever stopped responding is searched as not responding", PcCare.SummarizeCrashes(new[] { new CrashEvent { Program = "a.exe", When = now, Hang = true } }, now)[0].OnlyHangs
+            && !PcCare.SummarizeCrashes(new[] { new CrashEvent { Program = "a.exe", When = now, Hang = true }, new CrashEvent { Program = "a.exe", When = now } }, now)[0].OnlyHangs);
+        string odd = PcCare.LookupUrl("Safe_x64 \"inj\"&q=x#<y>\r\n, é", false, "Windows 11");
+        Check("the search address is made safe whatever the program is called", odd == "https://www.google.com/search?q=%22Safe_x64%20inj%26q%3Dx%23%3Cy%3E%2C%20%C3%A9%22%20keeps%20crashing%20Windows%2011"
+            && Elevation.IsShellTarget(odd) && odd.IndexOf('"') < 0 && odd.IndexOf(' ') < 0);
+        Check("no name means no search, and a very long name is cut", PcCare.LookupUrl("", false, "Windows 11") == "" && PcCare.LookupUrl(null, true, null) == "" && PcCare.LookupQuery("\"\"", false, "") == ""
+            && PcCare.LookupQuery(new string('a', 300), false, "").Length == 80 + 2 + " keeps crashing".Length);
         Check("an older crash is dated, and two crashes say twice", PcCare.WhenText(now.AddDays(-5), now) == "on Dec 4"
             && PcCare.SummarizeCrashes(new[] { new CrashEvent { Program = "a.exe", When = now }, new CrashEvent { Program = "A.EXE", When = now } }, now)[0].Sentence.StartsWith("Crashed twice."));
 
@@ -2426,6 +2437,19 @@ static partial class Tests
             Check("the crash rows are shown with their verdicts", vm.Crashes.Count == 2 && vm.Crashes[0].Program == "Plex Media Server" && vm.Crashes[0].Repeating && vm.Crashes[1].Verdict == "One-off" && !vm.HasCrashNote);
             vm.Crashes[0].AdviceCommand.Execute(null);
             Check("What to try gives advice for that program", messages.Count == 1 && messages[0].StartsWith("Plex Media Server") && messages[0].Contains("Update it first"));
+            var opened = new List<string>();
+            Action<string> realOpener = vm.PageOpener;
+            Func<string> realWindows = PcCare.WindowsName;
+            vm.PageOpener = address => opened.Add(address);
+            PcCare.WindowsName = () => "Windows 11";
+            Check("nothing is searched until Look it up is pressed", opened.Count == 0);
+            vm.Crashes[0].LookUpCommand.Execute(null);
+            Check("Look it up opens a web search for that program crashing", opened.Count == 1 && opened[0] == "https://www.google.com/search?q=%22Plex%20Media%20Server%22%20keeps%20crashing%20Windows%2011"
+                && vm.FooterNote == "Opened a web search in your browser.");
+            PcCare.WindowsName = () => { throw new InvalidOperationException(); };
+            vm.Crashes[1].LookUpCommand.Execute(null);
+            Check("when Windows will not say its version the search just leaves it out", opened.Count == 2 && opened[1].StartsWith("https://www.google.com/search?q=%22") && !opened[1].Contains("Windows"));
+            vm.PageOpener = realOpener; PcCare.WindowsName = realWindows;
             Check("the junk rows say what there is", vm.TempText == "3 MB" && vm.TempDetail.StartsWith("1 scratch file ") && vm.BinText == "200 MB" && vm.BinDetail.StartsWith("12 files you already deleted")
                 && vm.CanClean && vm.CleanLabel == "Clean up 203 MB");
             vm.CleanBin = false;

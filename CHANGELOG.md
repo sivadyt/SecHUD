@@ -3,6 +3,13 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 1.0.4
+
+- **Look it up.** Every crashed program in PC care has a new Look it up link. It opens your
+  browser on a web search for that program crashing, so you can see why it happens and whether
+  other people have the same problem. Only the program's name goes into the search, and only
+  when you press it.
+
 ## 1.0.3
 
 - **A new port is reported once.** Windows opens and closes some of its own ports all day,

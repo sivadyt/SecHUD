@@ -29,6 +29,8 @@ namespace SecHUD
         public string Sentence { get; set; }
         public string Verdict { get; set; }
         public string Advice { get; set; }
+        /// <summary>True when every record is the program not responding, none of it crashing outright.</summary>
+        public bool OnlyHangs { get; set; }
     }
 
     /// <summary>What can be cleaned up in one place: how many files and how much room.</summary>
@@ -97,6 +99,7 @@ namespace SecHUD
                         Count = count,
                         Last = last,
                         Repeating = repeating,
+                        OnlyHangs = hangs == count,
                         Verdict = repeating ? "Keeps crashing" : "One-off",
                         Sentence = what + " " + times + ". Last time " + WhenText(last, now) + ".",
                         Advice = repeating
@@ -105,6 +108,33 @@ namespace SecHUD
                     };
                 })
                 .OrderByDescending(row => row.Count).ThenByDescending(row => row.Last).ToList();
+        }
+
+        // ---- look it up ----
+
+        /// <summary>"Windows 11" or "Windows 10", for the search words. Windows 11 starts at build 22000.</summary>
+        public static Func<string> WindowsName = () => Environment.OSVersion.Version.Build >= 22000 ? "Windows 11" : "Windows 10";
+
+        /// <summary>
+        /// The words to search the web for: the program's name, what it did, and which Windows. The name is
+        /// in quotes so the results are about this program and not about its separate words.
+        /// </summary>
+        public static string LookupQuery(string program, bool onlyHangs, string windows)
+        {
+            string name = new string((program ?? "").Where(c => !char.IsControl(c) && c != '"').ToArray()).Trim();
+            if (name.Length > 80) name = name.Substring(0, 80).Trim();
+            if (name.Length == 0) return "";
+            return "\"" + name + "\" " + (onlyHangs ? "not responding" : "keeps crashing") + (string.IsNullOrWhiteSpace(windows) ? "" : " " + windows.Trim());
+        }
+
+        /// <summary>
+        /// The search page for those words. Only the program's name and the words above are in it: nothing
+        /// about the PC or the person. It is opened in the browser only when Look it up is pressed.
+        /// </summary>
+        public static string LookupUrl(string program, bool onlyHangs, string windows)
+        {
+            string query = LookupQuery(program, onlyHangs, windows);
+            return query.Length == 0 ? "" : "https://www.google.com/search?q=" + Uri.EscapeDataString(query);
         }
 
         /// <summary>"plex media server.exe" reads better as "Plex media server".</summary>
