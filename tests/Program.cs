@@ -85,6 +85,7 @@ static partial class Tests
             PcCareArea();
             AdministratorMode();
             DriversTab();
+            PortAlertsOnce();
             PlatformTests();
         }
         catch (Exception ex)
@@ -2831,6 +2832,40 @@ static partial class Tests
             Console.WriteLine("INFO  this account, as Windows describes it: " + state);
             Check("Windows says whether this account has, can have or cannot have administrator rights", state == Elevation.Elevated || state == Elevation.Able || state == Elevation.Unable);
         }
+    }
+
+    static void PortAlertsOnce()
+    {
+        Console.WriteLine("-- a new port is reported once --");
+        DateTime now = new DateTime(2026, 12, 9, 23, 1, 0);
+        var alerted = new List<string>();
+        Check("a port nobody has reported yet is news", !PortAlerts.Reported(alerted, 2869, "System", now) && !PortAlerts.Reported(null, 2869, "System", now));
+        PortAlerts.Remember(alerted, 2869, "System", now);
+        Check("once reported it is not reported again when it closes and reopens", alerted.Count == 1 && alerted[0] == "2869|System|2026-12-09T23:01:00"
+            && PortAlerts.Reported(alerted, 2869, "System", now.AddMinutes(1)) && PortAlerts.Reported(alerted, 2869, "system", now.AddDays(29)));
+        Check("another port, or another program on the same port, is still news", !PortAlerts.Reported(alerted, 2870, "System", now) && !PortAlerts.Reported(alerted, 2869, "nc", now));
+        Check("when Windows cannot name the program, the port alone decides", PortAlerts.Reported(alerted, 2869, "", now) && PortAlerts.Reported(alerted, 2869, null, now) && PortAlerts.Reported(alerted, 2869, "pid 4", now));
+        Check("after 30 days a port that comes back is news again", !PortAlerts.Reported(alerted, 2869, "System", now.AddDays(30)));
+        PortAlerts.Remember(alerted, 2869, "System", now.AddDays(2));
+        PortAlerts.Remember(alerted, 2869, "nc", now.AddDays(2));
+        PortAlerts.Remember(alerted, 5357, "Sys|tem", now.AddDays(3));
+        Check("remembering again keeps one line per port and program", alerted.Count == 3 && alerted[0] == "2869|System|2026-12-11T23:01:00" && alerted[1].StartsWith("2869|nc|") && alerted[2].StartsWith("5357|Sys tem|"));
+        alerted.Add("rubbish"); alerted.Add("12|x|not a date"); alerted.Add("80|old|2026-01-01T00:00:00");
+        Check("a damaged line never hides a port", !PortAlerts.Reported(alerted, 12, "x", now) && !PortAlerts.Reported(alerted, 80, "old", now));
+        PortAlerts.Tidy(alerted, now.AddDays(4));
+        Check("tidying drops what is too old or cannot be read", alerted.Count == 3 && alerted.All(a => a.StartsWith("2869|") || a.StartsWith("5357|")));
+        PortAlerts.Tidy(alerted, now.AddDays(40));
+        PortAlerts.Tidy(null, now);
+        Check("and in the end everything expires", alerted.Count == 0);
+
+        Check("the alert names what the port is usually for, when SecHUD knows", PortAlerts.Text(2869, "System", "") == "new listening port 2869 (System, usually Windows device discovery)"
+            && PortAlerts.Text(4444, "nc", "not signed") == "new listening port 4444 (nc, not signed)" && PortAlerts.Text(4444, "", null) == "new listening port 4444");
+        DoorInfo upnp = Doors.Lookup(2869);
+        Check("port 2869 is explained as Windows' own, to leave alone", upnp != null && upnp.Verdict == Doors.Leave && upnp.What.Contains("comes and goes on its own"));
+
+        var state = AppState.CreateDefault();
+        state.Normalize();
+        Check("an older state file gets an empty memory, not a missing one", state.AlertedPorts != null && state.AlertedPorts.Count == 0);
     }
 
     static void DriversTab()

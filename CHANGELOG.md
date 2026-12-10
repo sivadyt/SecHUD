@@ -13,6 +13,11 @@ when an update is available.
   are older than the one you have. Each offered driver now says whether it is newer, and the
   ones that are not are never installed by the button. You can still install those yourself in
   Windows Update.
+- **A new port is reported once.** Windows opens and closes some of its own ports all day,
+  and SecHUD reported port 2869 again every time it came back, which filled Discord with the
+  same line. A new port is now reported one time. A different program on the same port is
+  still reported. The alert also says what the port is usually for when SecHUD knows, and
+  port 2869 is explained as Windows device discovery.
 - Drivers still only come from Windows Update, and Windows does the downloading and
   installing. Making a driver backup first is a good idea, and the button reminds you if you
   have none.

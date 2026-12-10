@@ -325,6 +325,9 @@ namespace SecHUD
         /// so nothing is skipped once access is granted.</summary>
         [DataMember(Name = "logMarkers", Order = 20)] public List<LogMarker> LogMarkers { get; set; }
 
+        /// <summary>New ports that have been reported already, so one that comes and goes is reported once.</summary>
+        [DataMember(Name = "alertedPorts", Order = 21)] public List<string> AlertedPorts { get; set; }
+
         /// <summary>Fills in anything an older state file did not have.</summary>
         public void Normalize()
         {
@@ -341,6 +344,7 @@ namespace SecHUD
             if (NewForwards == null) NewForwards = new List<string>();
             if (NewAccessPoints == null) NewAccessPoints = new List<string>();
             if (LogMarkers == null) LogMarkers = new List<LogMarker>();
+            if (AlertedPorts == null) AlertedPorts = new List<string>();
         }
 
         public static AppState CreateDefault()

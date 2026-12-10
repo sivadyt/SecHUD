@@ -90,6 +90,8 @@ namespace SecHUD
                 HowTo = "Stop the PostgreSQL service in the Services app, or uninstall it if you do not use it." },
             new DoorInfo { Ports = new[] { 1883, 8883 }, Name = "Smart home messages", Also = "MQTT", Verdict = Leave,
                 What = "Smart home devices and hubs use this to talk to each other." },
+            new DoorInfo { Ports = new[] { 2869 }, Name = "Windows device discovery", Also = "UPnP", Verdict = Leave,
+                What = "Windows opens this for a moment when it talks to the router, TVs, consoles and media players on your network, then closes it again. It comes and goes on its own." },
             new DoorInfo { Ports = new[] { 3389 }, Name = "Remote Desktop", Also = "RDP", Verdict = Optional,
                 What = "Lets someone see and control this PC from another computer, using your Windows password. It is one of the first things attackers try.",
                 HowTo = "On that PC: Settings, System, Remote Desktop, then switch Remote Desktop off." },

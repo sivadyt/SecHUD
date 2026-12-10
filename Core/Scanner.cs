@@ -173,14 +173,16 @@ namespace SecHUD
             bool loginsOver = logins.IsAlert;
             if (loginsOver && !state.LoginsOver) AddEvent(events, now, "logins", "high", logins.Value + " failed logins in 24h", "T1110");
 
+            // A new port is reported once. Windows opens and closes some of its own ports all day (2869 is one),
+            // and without the memory every reopening would be reported as if it were new.
+            if (state.AlertedPorts == null) state.AlertedPorts = new List<string>();
             foreach (PortInfo p in ports.Where(x => x.IsNew))
             {
-                if (!state.NewPorts.Contains(p.Port))
-                {
-                    string about = p.Note == null || string.IsNullOrEmpty(p.Note.Short) ? "" : ", " + p.Note.Short;
-                    AddEvent(events, now, "new-port", "high", "new listening port " + p.Port + " (" + p.Process + about + ")");
-                }
+                bool told = state.NewPorts.Contains(p.Port) || PortAlerts.Reported(state.AlertedPorts, p.Port, p.Process, now);
+                if (!told) AddEvent(events, now, "new-port", "high", PortAlerts.Text(p.Port, p.Process, p.Note == null ? "" : p.Note.Short));
+                if (!PortAlerts.Reported(state.AlertedPorts, p.Port, p.Process, now)) PortAlerts.Remember(state.AlertedPorts, p.Port, p.Process, now);
             }
+            PortAlerts.Tidy(state.AlertedPorts, now);
 
             var pcRows = new List<CheckRow> { antivirus, firewall, logins, portRow, autorunRow, accountRow, detectionRow };
 
