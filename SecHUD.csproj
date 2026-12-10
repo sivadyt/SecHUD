@@ -8,7 +8,7 @@
     <LangVersion>7.3</LangVersion>
     <RootNamespace>SecHUD</RootNamespace>
     <AssemblyName>SecHUD</AssemblyName>
-    <Version>0.9.5</Version>
+    <Version>1.0.0</Version>
     <Authors>Ty</Authors>
     <Product>SecHUD</Product>
     <Description>Home network security monitor</Description>
