@@ -3,6 +3,11 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 1.0.1
+
+- **A new icon.** The taskbar, the tray and the shortcuts now show the same red plate and
+  shield as the top of the window, in place of the old icon.
+
 ## 1.0.0
 
 SecHUD 1.0. The checks underneath are the ones you already had. What is new is how SecHUD
