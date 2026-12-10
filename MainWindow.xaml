@@ -780,10 +780,20 @@
                     </ScrollViewer>
             </Grid>
 
-            <!-- ================= PC CARE: crashed programs, junk files, installed programs ================= -->
+            <!-- ================= PC CARE: tidy up (crashes, junk, programs) and drivers ================= -->
+            <Grid Grid.Row="1" Visibility="{Binding IsChecked, ElementName=NavCare, Converter={StaticResource BoolToVis}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="28,14,28,0">
+                    <RadioButton x:Name="TabCare" GroupName="CareTabs" IsChecked="True" Style="{StaticResource TabButton}" Content="TIDY UP" ToolTip="Crashed programs, junk files and installed programs"/>
+                    <RadioButton x:Name="TabDrivers" GroupName="CareTabs" Style="{StaticResource TabButton}" Content="DRIVERS" Checked="TabDrivers_Checked" ToolTip="Installed drivers, updates from Windows Update, a report and a backup"/>
+                </StackPanel>
+
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          Visibility="{Binding IsChecked, ElementName=NavCare, Converter={StaticResource BoolToVis}}">
-                <StackPanel Margin="36,26,36,26">
+                          Visibility="{Binding IsChecked, ElementName=TabCare, Converter={StaticResource BoolToVis}}">
+                <StackPanel Margin="36,16,36,26">
                     <DockPanel LastChildFill="False">
                         <TextBlock DockPanel.Dock="Left" Text="{Binding CareTitle}" Style="{StaticResource Headline}"/>
                         <Button DockPanel.Dock="Right" Style="{StaticResource TextLinkButton}" Content="Refresh" Command="{Binding RefreshCareCommand}" VerticalAlignment="Bottom"
@@ -909,6 +919,117 @@
                                Text="Uninstall runs the program's own uninstaller, the same one Windows uses. Sizes are what each program reports to Windows. Where a program reports none, SecHUD measures its folder."/>
                 </StackPanel>
             </ScrollViewer>
+
+            <!-- Drivers: read from Windows. Updates come from Windows Update, a backup from Windows' own pnputil. -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Visibility="{Binding IsChecked, ElementName=TabDrivers, Converter={StaticResource BoolToVis}}">
+                <StackPanel Margin="36,16,36,26">
+                    <DockPanel LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding DriversTitle}" Style="{StaticResource Headline}"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource TextLinkButton}" Content="Refresh" Command="{Binding RefreshDriversCommand}" VerticalAlignment="Bottom"
+                                ToolTip="Reads the driver list from Windows again."/>
+                    </DockPanel>
+                    <TextBlock Text="{Binding DriversSub}" Style="{StaticResource LeadText}" Margin="0,4,0,0" MaxWidth="820" HorizontalAlignment="Left"/>
+
+                    <!-- Updates: only what Windows Update itself offers -->
+                    <DockPanel LastChildFill="False" Margin="0,26,0,6">
+                        <TextBlock DockPanel.Dock="Left" Text="Driver updates" Style="{StaticResource SectionHead}"/>
+                        <TextBlock DockPanel.Dock="Right" Text="Only from Windows Update. SecHUD never downloads or installs a driver." Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
+                    </DockPanel>
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,4">
+                        <StackPanel>
+                            <TextBlock Text="{Binding DriverUpdateStatus}" Style="{StaticResource BodyText}"/>
+                            <ItemsControl ItemsSource="{Binding DriverUpdates}" Focusable="False" Margin="0,6,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,7">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource SoftText}" FontSize="15"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource OutlineButton}" Content="Check Windows Update" Command="{Binding CheckDriverUpdatesCommand}" IsEnabled="{Binding CanCheckDriverUpdates}"/>
+                                <Button Style="{StaticResource TextLinkButton}" Content="Open Windows Update" Command="{Binding OpenWindowsUpdateCommand}" Margin="16,0,0,0" VerticalAlignment="Center"
+                                        ToolTip="Opens Optional updates in Windows Settings, where driver updates are installed"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Backup: Windows copies the driver packages out, after asking -->
+                    <DockPanel LastChildFill="False" Margin="0,30,0,6">
+                        <TextBlock DockPanel.Dock="Left" Text="Backup" Style="{StaticResource SectionHead}"/>
+                        <TextBlock DockPanel.Dock="Right" Text="For putting a driver back after a reinstall or a bad update" Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
+                    </DockPanel>
+                    <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,4">
+                        <StackPanel>
+                            <TextBlock Text="{Binding DriverBackupStatus}" Style="{StaticResource BodyText}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource PlateButton}" Background="{StaticResource PlateCyanBrush}" Content="Back up my drivers" Command="{Binding BackupDriversCommand}" IsEnabled="{Binding CanBackupDrivers}"/>
+                                <Button Style="{StaticResource TextLinkButton}" Content="Open the backup folder" Command="{Binding OpenDriverBackupCommand}" Margin="16,0,0,0" VerticalAlignment="Center"
+                                        Visibility="{Binding HasDriverBackup, Converter={StaticResource BoolToVis}}"/>
+                                <Button Style="{StaticResource TextLinkButton}" Content="How to put a driver back" Command="{Binding DriverRestoreHelpCommand}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- The list: what needs a look first -->
+                    <Grid Margin="0,30,0,6">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="280"/></Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Installed drivers" Style="{StaticResource SectionHead}" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <CheckBox Style="{StaticResource HudCheck}" IsChecked="{Binding ShowWindowsDrivers}" Content="Show the ones that come with Windows" VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource TextLinkButton}" Content="Save a report" Command="{Binding SaveDriverReportCommand}" Margin="18,0,0,0" VerticalAlignment="Center"
+                                    ToolTip="Saves the whole list as a text file, with nothing that names you or this PC"/>
+                            <TextBlock Text="Find a device" Style="{StaticResource SoftText}" FontSize="15" VerticalAlignment="Center" Margin="22,0,0,0"/>
+                        </StackPanel>
+                        <TextBox Grid.Column="3" Style="{StaticResource InputBox}" Text="{Binding DriverFilter, UpdateSourceTrigger=PropertyChanged}" ToolTip="Type part of a device or maker name"/>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding DriverRows}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Device}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip="{Binding Device}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Detail}" Style="{StaticResource SoftText}" FontSize="15" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Verdict}" FontSize="15" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+                                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Level}" Value="act">
+                                                            <Setter Property="Foreground" Value="{StaticResource RedTextBrush}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Level}" Value="caution">
+                                                            <Setter Property="Foreground" Value="{StaticResource HazardBrush}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Level}" Value="ok">
+                                                            <Setter Property="Foreground" Value="{StaticResource CyanBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Button Grid.Column="3" Style="{StaticResource TextLinkButton}" Content="What to do" Command="{Binding AdviceCommand}" HorizontalAlignment="Right"
+                                                Visibility="{Binding HasAdvice, Converter={StaticResource BoolToVis}}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding DriversListNote}" Style="{StaticResource SoftText}" FontSize="15" Foreground="{StaticResource TextBrush}" Margin="0,12,0,0"/>
+                    <TextBlock Style="{StaticResource SoftText}" Margin="0,6,0,0"
+                               Text="Signed means Windows can check who made the driver. A driver marked Old is more than 5 years old, which is fine as long as the device works. For a driver Windows Update does not offer, use the website of whoever made the PC or the device, never a driver download site."/>
+                </StackPanel>
+            </ScrollViewer>
+            </Grid>
 
             <!-- ================= SETTINGS: Recommended or Custom, and the ignored list ================= -->
             <Grid Grid.Row="1" Margin="28,14,28,14" Visibility="{Binding IsChecked, ElementName=NavSettings, Converter={StaticResource BoolToVis}}">

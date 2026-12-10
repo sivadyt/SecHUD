@@ -201,6 +201,7 @@ namespace SecHUD
             ApproveEverythingCommand = new RelayCommand(o => RunCard(new AlertCard { Kind = "check" }, "approve-all"));
             InitCare();
             InitPcCare();
+            InitDrivers();
             RefreshAdmin();
         }
 

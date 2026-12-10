@@ -84,6 +84,7 @@ static partial class Tests
             HelpersAndUndo();
             PcCareArea();
             AdministratorMode();
+            DriversTab();
             PlatformTests();
         }
         catch (Exception ex)
@@ -2829,6 +2830,219 @@ static partial class Tests
             string state = Elevation.State();
             Console.WriteLine("INFO  this account, as Windows describes it: " + state);
             Check("Windows says whether this account has, can have or cannot have administrator rights", state == Elevation.Elevated || state == Elevation.Able || state == Elevation.Unable);
+        }
+    }
+
+    static void DriversTab()
+    {
+        var now = new DateTime(2026, 12, 9, 15, 0, 0);
+        var drivers = new List<DriverInfo>
+        {
+            new DriverInfo { Device = "Zeta Graphics Card", Provider = "Zeta", Version = "32.0.1", Date = now.AddMonths(-4), Kind = "DISPLAY", Inf = "oem12.inf", Signed = true },
+            new DriverInfo { Device = "Game Controller Adapter", Provider = "Example Devices", Version = "1.0.0.4", Date = now.AddYears(-8), Kind = "HIDCLASS", Inf = "oem31.inf", Signed = false },
+            new DriverInfo { Device = "Old Network Card", Provider = "Acme", Version = "9.1", Date = now.AddYears(-6), Kind = "NET", Inf = "oem7.inf", Signed = true },
+            new DriverInfo { Device = "Alpha Mouse", Provider = "", Maker = "Alpha Corp", Version = "", Date = null, Kind = "MOUSE", Inf = "oem18.inf", Signed = true },
+            new DriverInfo { Device = "HID Keyboard Device", Provider = "Microsoft", Version = "10.0.26100.1", Date = new DateTime(2006, 6, 21), Kind = "KEYBOARD", Inf = "keyboard.inf", Signed = true },
+            new DriverInfo { Device = "Odd Microsoft Thing", Provider = "microsoft corporation", Version = "1.0", Date = new DateTime(2006, 6, 21), Kind = "SYSTEM", Inf = "odd.inf", Signed = false },
+            null
+        };
+        var problems = new List<DeviceProblem> { new DeviceProblem { Device = "Bluetooth USB Adapter", Code = 28 }, new DeviceProblem { Device = "Switched Off Thing", Code = 22 }, new DeviceProblem { Device = "Unplugged Thing", Code = 45 }, null };
+
+        Check("a driver that comes with Windows is told apart by who supplied it", Drivers.IsMicrosoft(drivers[4]) && Drivers.IsMicrosoft(drivers[5]) && !Drivers.IsMicrosoft(drivers[0]) && !Drivers.IsMicrosoft(drivers[3]) && !Drivers.IsMicrosoft(null));
+        Check("a device problem number is put in plain words, with something to do", Drivers.ProblemText(28)[0] == "Windows has no working driver for it." && Drivers.ProblemText(28)[1].StartsWith("Open Windows Update, go to Optional updates")
+            && Drivers.ProblemText(43)[0] == "The device reported a problem and stopped." && Drivers.ProblemText(14)[1] == "Restart the PC." && Drivers.ProblemText(22)[0] == "It is switched off."
+            && Drivers.ProblemText(48)[0].StartsWith("Windows blocked its driver") && Drivers.ProblemText(99)[0] == "Windows reports problem number 99 for it." && Drivers.ProblemText(99)[1].Contains("Device Manager code 99"));
+        Check("the advice never sends anyone to a driver download tool", new[] { 1, 10, 14, 22, 28, 43, 48, 52, 99 }.All(c => !Drivers.ProblemText(c)[1].ToLowerInvariant().Contains("driver updater") && !Drivers.ProblemText(c)[1].ToLowerInvariant().Contains("download site")));
+        Check("a device switched off or unplugged on purpose is not a problem", !Drivers.IsRealProblem(22) && !Drivers.IsRealProblem(45) && !Drivers.IsRealProblem(47) && !Drivers.IsRealProblem(0) && Drivers.IsRealProblem(28) && Drivers.IsRealProblem(43));
+        Check("old means another maker's driver from more than five years back, never Windows' own", Drivers.IsOld(drivers[2], now) && Drivers.IsOld(drivers[1], now) && !Drivers.IsOld(drivers[0], now)
+            && !Drivers.IsOld(drivers[4], now) && !Drivers.IsOld(drivers[3], now) && !Drivers.IsOld(null, now) && Drivers.DateText(new DateTime(2020, 3, 5)) == "Mar 2020" && Drivers.DateText(null) == "no date");
+
+        List<DriverRow> rows = Drivers.Rows(drivers, problems, now, false, "");
+        Check("the list starts with what is not working, then unsigned, then old, then the rest by name",
+            rows.Select(r => r.Device).SequenceEqual(new[] { "Bluetooth USB Adapter", "Game Controller Adapter", "Odd Microsoft Thing", "Old Network Card", "Alpha Mouse", "Zeta Graphics Card" })
+            && rows.Select(r => r.Level).SequenceEqual(new[] { "act", "caution", "caution", "note", "ok", "ok" }) && rows.Select(r => r.Verdict).Take(4).SequenceEqual(new[] { "Not working", "Not signed", "Not signed", "Old" }));
+        Check("Windows' own drivers are hidden unless asked for, except one that is not signed", !rows.Any(r => r.Device == "HID Keyboard Device") && rows.Any(r => r.Device == "Odd Microsoft Thing")
+            && Drivers.Rows(drivers, problems, now, true, "").Any(r => r.Device == "HID Keyboard Device" && r.Detail == "Comes with Windows. Version 10.0.26100.1."));
+        Check("each line says who made the driver, its version and its date", rows[5].Detail == "By Zeta. Version 32.0.1, Aug 2026." && rows[4].Detail == "By Alpha Corp. Version not given, no date."
+            && rows[0].Detail == "Windows has no working driver for it." && rows[0].Advice.Length > 0 && rows[1].Advice.StartsWith("Windows cannot vouch for who made this driver")
+            && rows[3].Advice.Contains("Old is not broken") && rows[5].Advice == "");
+        Check("the search looks at the device and the maker", Drivers.Rows(drivers, problems, now, false, "zeta").Count == 1 && Drivers.Rows(drivers, problems, now, false, "ACME").Single().Device == "Old Network Card"
+            && Drivers.Rows(drivers, problems, now, false, "nothing like this").Count == 0 && Drivers.Rows(null, null, now, false, null).Count == 0);
+
+        string[] headline = Drivers.Headline(drivers, problems, now);
+        Check("the headline counts devices that are not working first", headline[0] == "One device is not working." && headline[1] == "6 drivers are installed. 2 come with Windows and 4 are from other makers.");
+        Check("with every device working, unsigned drivers are the headline", Drivers.Headline(drivers, null, now)[0] == "2 drivers are not signed."
+            && Drivers.Headline(drivers.Where(d => d != null && d.Signed).ToList(), null, now)[0] == "Your drivers look fine."
+            && Drivers.Headline(drivers.Where(d => d != null && d.Signed).ToList(), null, now)[1].EndsWith("Every device is working and every driver is signed.")
+            && Drivers.Headline(null, null, now)[0] == "Your drivers look fine.");
+
+        string report = Drivers.Report(drivers, problems, now);
+        Check("the report lists what is worth a look and then every driver", report.StartsWith("SecHUD driver report, 2026-12-09 15:00") && report.Contains("WORTH A LOOK (4)") && report.Contains("ALL DRIVERS (6)")
+            && report.Contains("Not working: Bluetooth USB Adapter. Windows has no working driver for it.") && report.Contains("Game Controller Adapter | HIDCLASS | Example Devices | 1.0.0.4 | 2018-12-09 | NOT SIGNED | oem31.inf")
+            && report.Contains("HID Keyboard Device | KEYBOARD | Microsoft"));
+        Check("the report names neither this PC nor its user", report.IndexOf(Environment.MachineName, StringComparison.OrdinalIgnoreCase) < 0 && (Environment.UserName.Length < 3 || report.IndexOf(Environment.UserName, StringComparison.OrdinalIgnoreCase) < 0));
+        Check("the backup command is Windows' own export of every non-Windows driver", Drivers.BackupArguments("C:\\Users\\ty\\Documents\\SecHUD Driver Backups\\2026-12-09 1500\\") == "/export-driver * \"C:\\Users\\ty\\Documents\\SecHUD Driver Backups\\2026-12-09 1500\""
+            && Drivers.PnpUtil.EndsWith("pnputil.exe") && Drivers.RestoreSteps("D:\\Backup").Contains("D:\\Backup") && Drivers.RestoreSteps("D:\\Backup").Contains("SecHUD does not install drivers itself"));
+
+        Func<List<DriverInfo>> realDrivers = Drivers.DriverReader;
+        Func<List<DeviceProblem>> realProblems = Drivers.ProblemReader;
+        Func<List<DriverUpdate>> realUpdates = Drivers.UpdateReader;
+        Func<string, string, int, bool, ToolRun> realRunner = Drivers.Runner;
+        Func<string> realState = Elevation.StateReader;
+        string scratch = Path.Combine(Path.GetTempPath(), "sechud-drivers-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Drivers.BackupRootOverride = scratch;
+            Check("a backup made now goes in its own dated folder", Drivers.BackupFolder(now) == Path.Combine(scratch, "2026-12-09 1500") && Drivers.MeasureBackup(Path.Combine(scratch, "nope")).SequenceEqual(new long[] { 0, 0 }));
+
+            var runs = new List<string>();
+            Func<string, string, int, bool, ToolRun> exporting = (exe, arguments, seconds, elevated) =>
+            {
+                runs.Add(Path.GetFileName(exe) + " " + (elevated ? "as administrator" : "as is") + " " + arguments);
+                int a = arguments.IndexOf('"') + 1;
+                string folder = arguments.Substring(a, arguments.LastIndexOf('"') - a);
+                foreach (string package in new[] { "oem12.inf_amd64_1", "oem31.inf_amd64_2" })
+                {
+                    Directory.CreateDirectory(Path.Combine(folder, package));
+                    File.WriteAllBytes(Path.Combine(folder, package, "driver.sys"), new byte[600000]);
+                }
+                return new ToolRun { Started = true, ExitCode = 0, Output = "Exported 2 driver packages." };
+            };
+            Drivers.DriverReader = () => drivers.Where(d => d != null).ToList();
+            Drivers.ProblemReader = () => problems.Where(p => p != null).ToList();
+            Drivers.UpdateReader = () => new List<DriverUpdate> { new DriverUpdate { Title = "Acme - Net - 10.2", Detail = "For Old Network Card, by Acme. Dated May 2026." } };
+            Drivers.Runner = exporting;
+            Elevation.StateReader = () => Elevation.Able;
+
+            File.Delete(Store.ConfigPath);
+            var vm = new MainViewModel();
+            var asked = new List<string>();
+            var messages = new List<string>();
+            bool answer = false;
+            vm.Confirm = question => { asked.Add(question); return answer; };
+            vm.ShowMessage = text => messages.Add(text);
+            Check("the driver list is not read until its tab is opened", vm.DriverRows.Count == 0 && vm.DriversTitle == "Looking at your drivers...");
+            vm.LoadDrivers();
+            for (int i = 0; i < 400 && vm.DriversTitle.StartsWith("Looking"); i++) Thread.Sleep(25);
+            for (int i = 0; i < 100 && vm.DriverRows.Count == 0; i++) Thread.Sleep(25);
+            Check("the tab shows the headline and the list, worst first", vm.DriversTitle == "One device is not working." && vm.DriverRows.Count == 6 && vm.DriverRows[0].Device == "Bluetooth USB Adapter" && vm.DriverRows[0].Level == "act"
+                && vm.DriverRows[0].HasAdvice && !vm.DriverRows[5].HasAdvice && vm.DriversListNote == "Showing 6. The 1 that come with Windows are hidden.");
+            vm.DriverRows[0].AdviceCommand.Execute(null);
+            Check("What to do explains the problem and the way out", messages.Count == 1 && messages[0].StartsWith("Bluetooth USB Adapter") && messages[0].Contains("Optional updates"));
+            vm.ShowWindowsDrivers = true;
+            Check("ticking the box shows Windows' own drivers too", vm.DriverRows.Count == 7 && vm.DriversListNote == "Showing 7.");
+            vm.DriverFilter = "acme";
+            Check("typing narrows the list", vm.DriverRows.Count == 1 && vm.DriverRows[0].Device == "Old Network Card" && vm.DriverRows[0].Verdict == "Old");
+            vm.DriverFilter = "";
+            vm.ShowWindowsDrivers = false;
+
+            Check("updates are not looked up until asked", vm.DriverUpdates.Count == 0 && vm.DriverUpdateStatus.StartsWith("Not checked yet.") && vm.CanCheckDriverUpdates);
+            vm.CheckDriverUpdatesCommand.Execute(null);
+            for (int i = 0; i < 400 && (vm.DriverUpdates.Count == 0 || !vm.CanCheckDriverUpdates); i++) Thread.Sleep(25);
+            Check("what Windows Update offers is listed, with where to install it", vm.DriverUpdates.Count == 1 && vm.DriverUpdates[0].Title == "Acme - Net - 10.2"
+                && vm.DriverUpdateStatus == "Windows Update has 1 driver update for this PC. Install them in Windows Update, under Optional updates.");
+            Drivers.UpdateReader = () => new List<DriverUpdate>();
+            vm.CheckDriverUpdatesCommand.Execute(null);
+            for (int i = 0; i < 400 && !vm.DriverUpdateStatus.StartsWith("Windows Update has no"); i++) Thread.Sleep(25);
+            Check("no updates is said plainly", vm.DriverUpdates.Count == 0 && vm.DriverUpdateStatus.StartsWith("Windows Update has no driver updates for this PC. Checked "));
+            Drivers.UpdateReader = () => { throw new InvalidOperationException("The service is stopped."); };
+            for (int i = 0; i < 100 && !vm.CanCheckDriverUpdates; i++) Thread.Sleep(25);
+            vm.CheckDriverUpdatesCommand.Execute(null);
+            for (int i = 0; i < 400 && !vm.DriverUpdateStatus.StartsWith("Windows Update could not"); i++) Thread.Sleep(25);
+            Check("a Windows Update that cannot be asked is reported, with the way to look yourself", vm.DriverUpdateStatus == "Windows Update could not be asked: The service is stopped. You can still look yourself with Open Windows Update.");
+
+            // Backup.
+            Check("there is no backup to open at first", !vm.HasDriverBackup && vm.DriverBackupStatus == "No backup made yet." && vm.CanBackupDrivers);
+            vm.BackupDriversCommand.Execute(null);
+            Check("a backup says where it goes and that Windows will ask, and waits for a yes", asked.Count == 1 && asked[0].StartsWith("Back up your drivers?") && asked[0].Contains(scratch)
+                && asked[0].Contains("Windows asks for permission") && runs.Count == 0 && !Directory.Exists(scratch));
+            answer = true;
+            vm.BackupDriversCommand.Execute(null);
+            for (int i = 0; i < 400 && !vm.HasDriverBackup; i++) Thread.Sleep(25);
+            for (int i = 0; i < 100 && !vm.CanBackupDrivers; i++) Thread.Sleep(25);
+            Check("a yes has Windows export the drivers, as administrator", runs.Count == 1 && runs[0].StartsWith("pnputil.exe as administrator /export-driver * \"" + scratch) && vm.HasDriverBackup);
+            Check("it reports how many packages and how big", vm.DriverBackupStatus.StartsWith("Backed up 2 driver packages, 1 MB, to " + scratch) && vm.FooterNote == "Driver backup finished."
+                && vm.Events.Any(e => (e.RawMessage ?? e.Message ?? "").Contains("backed up 2 driver packages")));
+            messages.Clear();
+            vm.DriverRestoreHelpCommand.Execute(null);
+            Check("how to put a driver back names that backup's folder", messages.Count == 1 && messages[0].Contains(scratch) && messages[0].Contains("Update driver"));
+
+            Elevation.StateReader = () => Elevation.Elevated;
+            Drivers.Runner = (exe, arguments, seconds, elevated) => { runs.Add(elevated ? "asked again" : "no second prompt"); return new ToolRun { Started = false, Error = "declined" }; };
+            messages.Clear();
+            int folders = Directory.GetDirectories(scratch).Length;
+            Thread.Sleep(1100); // the next backup folder is named by the minute, and must not be the one just made
+            string kept = vm.DriverBackupStatus;
+            Drivers.BackupRootOverride = Path.Combine(scratch, "second");
+            vm.BackupDriversCommand.Execute(null);
+            for (int i = 0; i < 400 && messages.Count == 0; i++) Thread.Sleep(25);
+            Check("with administrator rights already there, Windows is not asked again", runs.Last() == "no second prompt" && !asked.Last().Contains("Windows asks for permission"));
+            Check("a backup that did not happen says so and leaves no empty folder", messages.Count == 1 && messages[0].StartsWith("No backup was made.") && messages[0].Contains("not given permission")
+                && (!Directory.Exists(Path.Combine(scratch, "second")) || Directory.GetDirectories(Path.Combine(scratch, "second")).Length == 0) && vm.DriverBackupStatus == kept);
+            Drivers.BackupRootOverride = scratch;
+
+            // A new window finds the backup that is already there.
+            Drivers.Runner = exporting;
+            var later = new MainViewModel();
+            later.LoadDrivers();
+            for (int i = 0; i < 400 && !later.HasDriverBackup; i++) Thread.Sleep(25);
+            Check("the last backup is found again next time", later.HasDriverBackup && later.DriverBackupStatus.StartsWith("Last backup: ") && later.DriverBackupStatus.EndsWith("2 driver packages, 1 MB."));
+
+            // A list Windows will not give.
+            Drivers.DriverReader = () => { throw new UnauthorizedAccessException(); };
+            var blocked = new MainViewModel();
+            blocked.LoadDrivers();
+            for (int i = 0; i < 400 && blocked.DriversTitle.StartsWith("Looking"); i++) Thread.Sleep(25);
+            Check("a driver list that cannot be read is said so, not shown as fine", blocked.DriversTitle == "The driver list could not be read." && blocked.DriverRows.Count == 0);
+
+            // The demo.
+            runs.Clear();
+            Drivers.DriverReader = () => { runs.Add("read"); return new List<DriverInfo>(); };
+            File.Delete(Store.ConfigPath);
+            var demo = new MainViewModel();
+            demo.LoadDemo();
+            demo.Confirm = question => true;
+            demo.LoadDrivers();
+            demo.CheckDriverUpdatesCommand.Execute(null);
+            demo.BackupDriversCommand.Execute(null);
+            demo.SaveDriverReportCommand.Execute(null);
+            Check("the demo's drivers are made up, and nothing is read, backed up or saved", demo.DriversTitle == "One device is not working." && demo.DriverRows.Count == 6 && demo.DriverUpdates.Count == 2
+                && runs.Count == 0 && demo.FooterNote.StartsWith("Demo:") && !demo.HasDriverBackup);
+        }
+        finally
+        {
+            Drivers.DriverReader = realDrivers; Drivers.ProblemReader = realProblems; Drivers.UpdateReader = realUpdates; Drivers.Runner = realRunner;
+            Drivers.BackupRootOverride = null;
+            Elevation.StateReader = realState;
+            try { Directory.Delete(scratch, true); } catch { }
+        }
+
+        // On Windows, read the real driver list. On the build machine, also make a real backup into a scratch folder.
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            List<DriverInfo> real = Drivers.DriverReader();
+            List<DeviceProblem> realProblemList = Drivers.ProblemReader();
+            Console.WriteLine("INFO  real drivers: " + real.Count + " installed, " + real.Count(d => !Drivers.IsMicrosoft(d)) + " from other makers, " + real.Count(d => !d.Signed) + " not signed, "
+                + real.Count(d => d.Date.HasValue) + " dated, " + realProblemList.Count + " devices with a problem number");
+            Check("Windows' driver list can be read, with names and versions", real.Count > 0 && real.All(d => d.Device.Length > 0 && d.Version.Length > 0) && real.Any(d => d.Date.HasValue));
+            Check("a report can be written from the real list", Drivers.Report(real, realProblemList, DateTime.Now).Contains("ALL DRIVERS (" + real.Count + ")"));
+
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && Elevation.IsElevated)
+            {
+                string folder = Path.Combine(Path.GetTempPath(), "sechud-driver-backup-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                try
+                {
+                    ToolRun run = Drivers.Runner(Drivers.PnpUtil, Drivers.BackupArguments(folder), 600, false);
+                    long[] size = Drivers.MeasureBackup(folder);
+                    Console.WriteLine("INFO  real driver backup: started " + run.Started + ", exit " + run.ExitCode + ", timed out " + run.TimedOut + ", " + size[0] + " packages, " + PcCare.SizeText(size[1]));
+                    Check("Windows' own tool accepts the backup command", run.Started && !run.TimedOut && (size[0] > 0 || run.ExitCode == 0 || (run.Output ?? "").Length > 0));
+                }
+                finally { try { Directory.Delete(folder, true); } catch { } }
+
+                var search = System.Threading.Tasks.Task.Run(() => { try { return "found " + Drivers.UpdateReader().Count; } catch (Exception ex) { return "could not be asked: " + ex.GetType().Name; } });
+                Console.WriteLine("INFO  real Windows Update driver search: " + (search.Wait(90000) ? search.Result : "still running after 90 seconds"));
+            }
         }
     }
 

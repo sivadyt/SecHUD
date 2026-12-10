@@ -326,6 +326,22 @@ open it, and nothing is changed until you press a button.
 - **Uninstall** starts the program's own uninstaller after asking. SecHUD does not delete a
   program's files itself.
 
+PC care has a second tab, **Drivers**:
+
+- **The list** comes from Windows. Devices that are not working are at the top with what the
+  problem number means and what to do. Then drivers that are not signed, then drivers from
+  other makers that are more than five years old (old is not broken). The hundreds of drivers
+  that come with Windows are hidden until you tick the box.
+- **Driver updates:** Check Windows Update asks Windows Update which driver updates it has for
+  this PC and lists them. Installing them happens in Windows Update, under Optional updates.
+  SecHUD never downloads or installs a driver, and it never points you at a driver download site.
+- **Save a report** writes the whole list to a text file in `Documents\SecHUD Reports`, with
+  nothing that names you or the PC.
+- **Back up my drivers** has Windows' own `pnputil` copy every driver that did not come with
+  Windows into `Documents\SecHUD Driver Backups`, one dated folder per backup. Windows asks for
+  permission first. "How to put a driver back" gives the steps for Device Manager. SecHUD does
+  not install drivers from a backup itself.
+
 ### The first scan
 
 Whatever the first scan finds becomes "normal", and stays that way across restarts and updates.
@@ -467,7 +483,8 @@ ARP requests on your own private subnet (never a public range, never more than 1
 a TCP connect to the hosts you list, a port check of a LAN device only when you click Ports, one
 UPnP search on the LAN and a few requests to your own router (including a request to close a
 forward when you press Deny on it), and alerts to your Discord webhook
-if you set one, plus one request a day to GitHub for the latest version number. Nothing else
+if you set one, plus one request a day to GitHub for the latest version number. When you press
+Check Windows Update on the Drivers tab, Windows itself asks Windows Update for driver updates. Nothing else
 leaves your network. Exported reports leave out your public address.
 
 ## Layout
@@ -490,8 +507,9 @@ leaves your network. Exported reports leave out your public address.
 | `Core/Guide.cs` | The plain-words text: placards, ports explained, the first-scan review |
 | `Core/Defender.cs` | Virus scans and the caught list, through Windows Defender |
 | `Core/PcCare.cs` | Crashed programs, junk files and the installed program list |
+| `Core/Drivers.cs` | The driver list, device problems, Windows Update's driver offers and the backup |
 | `Core/Elevation.cs`, `Core/AdminStart.cs` | Administrator mode: asking Windows for the rights, the protected copy and its tasks, and opening pages safely |
-| `Core/ViewModels.cs`, `Core/HomeViewModels.cs`, `Core/CareViewModels.cs`, `Core/PcCareViewModels.cs` | What the window binds to, and the scan loop |
+| `Core/ViewModels.cs`, `Core/HomeViewModels.cs`, `Core/CareViewModels.cs`, `Core/PcCareViewModels.cs`, `Core/DriverViewModels.cs` | What the window binds to, and the scan loop |
 | `MainWindow.xaml`, `App.xaml` | The window and its theme |
 | `tests/` | Automated tests and the live test script |
 | `setup/` | SecHUD-Setup.exe: the installer and uninstaller |

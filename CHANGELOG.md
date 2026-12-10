@@ -47,6 +47,12 @@ talks to you, and a few things it can now do for you.
 - **Junk files:** old temporary files and the Recycle Bin. Clean up shows what will go and asks
   first. There is no registry cleaning.
 - **Programs** by date or by size, so you can see what takes the most room, with Uninstall.
+- **Drivers**, on their own tab: which devices are not working and what to do, which drivers
+  are not signed or old, and a report you can save.
+- **Driver updates** are looked up in Windows Update and installed there. SecHUD never
+  downloads or installs a driver itself.
+- **Driver backup:** Windows copies your drivers into a folder in Documents, so one can be put
+  back after a reinstall or a bad update.
 
 **Also new**
 

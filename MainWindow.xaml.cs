@@ -103,6 +103,14 @@ namespace SecHUD
                 viewModel.ProgramFilter = "e"; viewModel.ProgramFilter = "";
                 Settle();
                 Snapshot(pictureFolder, "care", 1200);
+                GoTo("drivers"); Settle();
+                if (viewModel.DriverRows.Count == 0) return "the demo's driver list is empty";
+                viewModel.CheckDriverUpdatesCommand.Execute(null);
+                viewModel.ShowWindowsDrivers = true; viewModel.ShowWindowsDrivers = false;
+                viewModel.DriverFilter = "e"; viewModel.DriverFilter = "";
+                Settle();
+                Snapshot(pictureFolder, "drivers", 1200);
+                GoTo("care"); Settle();
                 GoTo("home"); Settle();
 
                 // The first-run review, opened on request in the demo, then accepted.
@@ -253,7 +261,8 @@ namespace SecHUD
                 case "ports": NavInventory.IsChecked = true; TabPorts.IsChecked = true; break;
                 case "autoruns": NavInventory.IsChecked = true; TabAutoruns.IsChecked = true; break;
                 case "checks": NavInventory.IsChecked = true; TabChecks.IsChecked = true; break;
-                case "care": NavCare.IsChecked = true; break;
+                case "care": NavCare.IsChecked = true; TabCare.IsChecked = true; break;
+                case "drivers": NavCare.IsChecked = true; TabDrivers.IsChecked = true; break;
                 case "router":
                     NavInventory.IsChecked = true;
                     if (viewModel.ShowRouterTab) TabRouter.IsChecked = true; else TabChecks.IsChecked = true;
@@ -265,6 +274,12 @@ namespace SecHUD
         private void NavCare_Checked(object sender, RoutedEventArgs e)
         {
             if (viewModel != null) viewModel.LoadCare();
+        }
+
+        /// <summary>The driver list is read the first time its tab is opened.</summary>
+        private void TabDrivers_Checked(object sender, RoutedEventArgs e)
+        {
+            if (viewModel != null) viewModel.LoadDrivers();
         }
 
         private void CopyText(string text)
