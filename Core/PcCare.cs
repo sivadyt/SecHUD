@@ -124,12 +124,31 @@ namespace SecHUD
             return "on " + when.ToString("MMM d", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>
+        /// Windows' own two crash records and nothing else. The number alone is not enough: any program
+        /// may write its own notes under number 1000, and those are not crashes.
+        /// </summary>
+        public const string CrashQuery =
+            "*[System[Provider[@Name='Application Error' or @Name='Application Hang'] and (EventID=1000 or EventID=1002) and TimeCreated[timediff(@SystemTime) <= 604800000]]]";
+
+        /// <summary>True for "a program crashed" (Application Error, 1000) and "a program stopped responding" (Application Hang, 1002).</summary>
+        public static bool IsCrashRecord(string provider, int id)
+        {
+            return (id == 1000 && string.Equals(provider, "Application Error", StringComparison.OrdinalIgnoreCase))
+                || (id == 1002 && string.Equals(provider, "Application Hang", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>A crash record names the program file that crashed. Anything that is not a plain file name is not one.</summary>
+        public static bool IsProgramName(string name)
+        {
+            name = (name ?? "").Trim();
+            return name.Length > 0 && name.Length <= 80 && name.IndexOfAny(new[] { ':', '\\', '/', '*', '?', '"', '<', '>', '|', '\n', '\r' }) < 0;
+        }
+
         private static List<CrashEvent> ReadCrashes()
         {
             var crashes = new List<CrashEvent>();
-            // 1000 is "a program crashed", 1002 is "a program stopped responding". Both name the program first.
-            var query = new EventLogQuery("Application", PathType.LogName,
-                "*[System[(EventID=1000 or EventID=1002) and TimeCreated[timediff(@SystemTime) <= 604800000]]]");
+            var query = new EventLogQuery("Application", PathType.LogName, CrashQuery);
             using (var reader = new EventLogReader(query))
             {
                 EventRecord record;
@@ -137,9 +156,9 @@ namespace SecHUD
                 {
                     using (record)
                     {
-                        if (record.Properties.Count == 0) continue;
+                        if (!IsCrashRecord(record.ProviderName, record.Id) || record.Properties.Count == 0) continue;
                         string program = Convert.ToString(record.Properties[0].Value);
-                        if (string.IsNullOrWhiteSpace(program)) continue;
+                        if (!IsProgramName(program)) continue;
                         crashes.Add(new CrashEvent { Program = program, When = record.TimeCreated ?? DateTime.Now, Hang = record.Id == 1002 });
                     }
                 }

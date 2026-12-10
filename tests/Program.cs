@@ -2294,6 +2294,15 @@ static partial class Tests
         Check("an older crash is dated, and two crashes say twice", PcCare.WhenText(now.AddDays(-5), now) == "on Dec 4"
             && PcCare.SummarizeCrashes(new[] { new CrashEvent { Program = "a.exe", When = now }, new CrashEvent { Program = "A.EXE", When = now } }, now)[0].Sentence.StartsWith("Crashed twice."));
 
+        // Only Windows' own crash records count. Other programs write their own notes under the same number.
+        Check("only Windows' two crash records are crashes, whatever else uses the same number", PcCare.IsCrashRecord("Application Error", 1000) && PcCare.IsCrashRecord("Application Hang", 1002)
+            && !PcCare.IsCrashRecord("stunnel", 1000) && !PcCare.IsCrashRecord("Some Service", 1002) && !PcCare.IsCrashRecord("Application Error", 1002)
+            && !PcCare.IsCrashRecord("Application Hang", 1000) && !PcCare.IsCrashRecord(null, 1000) && !PcCare.IsCrashRecord("", 1002)
+            && PcCare.CrashQuery.Contains("@Name='Application Error'") && PcCare.CrashQuery.Contains("@Name='Application Hang'"));
+        Check("a crash record must name a program file, not a line of a program's own notes", PcCare.IsProgramName("Plex Media Server.exe") && PcCare.IsProgramName("spotify.exe") && PcCare.IsProgramName("game")
+            && !PcCare.IsProgramName("LIB/SSL: curves list prime256v1:secp384r1") && !PcCare.IsProgramName("lib/ssl: Server usage") && !PcCare.IsProgramName("LOCALE windows-1252 -> NULL User=")
+            && !PcCare.IsProgramName("C:\\Temp\\a.exe") && !PcCare.IsProgramName("") && !PcCare.IsProgramName(null) && !PcCare.IsProgramName(new string('a', 81)));
+
         // Sizes.
         Check("sizes are rounded the way people say them", PcCare.SizeText(0) == "0 MB" && PcCare.SizeText(500) == "under 1 MB" && PcCare.SizeText(5 * 1048576L) == "5 MB"
             && PcCare.SizeText(1717986918) == "1.6 GB" && PcCare.SizeText(51539607552) == "48 GB" && PcCare.SizeText(-5) == "0 MB");
@@ -2511,7 +2520,12 @@ static partial class Tests
                 + (programs.Count == 0 ? "none" : PcCare.Sort(programs, "biggest", "")[0].Name + " " + PcCare.SizeText(PcCare.Sort(programs, "biggest", "")[0].Bytes)));
             Check("Windows' own list of installed programs can be read", programs.Count > 0 && programs.All(p => p.Name.Length > 0 && p.UninstallString.Length > 0));
             string crashInfo;
-            try { List<CrashEvent> real = PcCare.CrashReader(); crashInfo = real.Count + " in the last 7 days"; }
+            try
+            {
+                List<CrashEvent> real = PcCare.CrashReader();
+                crashInfo = real.Count + " in the last 7 days" + (real.Count == 0 ? "" : ": " + string.Join(", ", real.Select(c => c.Program).Distinct().Take(8)));
+                Check("every real crash record names a program file", real.All(c => PcCare.IsProgramName(c.Program)));
+            }
             catch (Exception ex) { crashInfo = "could not be read: " + ex.GetType().Name; }
             Console.WriteLine("INFO  real crash records: " + crashInfo);
             JunkInfo realBinInfo = PcCare.BinReader();
