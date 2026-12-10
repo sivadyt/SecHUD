@@ -16,6 +16,16 @@ namespace SecHUD
         {
             base.OnStartup(e);
 
+            // "Update drivers now" starts this program again with administrator rights and this argument. It asks
+            // Windows Update to install the named driver updates, writes what happened to a file and exits. No
+            // window, and none of the rest of the startup.
+            string[] driverInstall = Drivers.ParseInstallArguments(e.Args);
+            if (driverInstall != null)
+            {
+                Shutdown(Drivers.RunInstall(driverInstall[0], driverInstall.Skip(1)));
+                return;
+            }
+
             // "--after-update" is how a copy that has just updated itself starts the new version.
             bool afterUpdate = e.Args.Any(a => string.Equals(a, "--after-update", StringComparison.OrdinalIgnoreCase));
 

@@ -333,8 +333,16 @@ PC care has a second tab, **Drivers**:
   other makers that are more than five years old (old is not broken). The hundreds of drivers
   that come with Windows are hidden until you tick the box.
 - **Driver updates:** Check Windows Update asks Windows Update which driver updates it has for
-  this PC and lists them. Installing them happens in Windows Update, under Optional updates.
-  SecHUD never downloads or installs a driver, and it never points you at a driver download site.
+  this PC and lists them. Each one is compared with the driver you already have and marked as
+  newer or not newer.
+- **Update drivers now** does the check for you if you have not pressed it, then has Windows
+  Update download and install the ones that are newer than what you have, or that are for a device that is not working. It lists them and asks first,
+  and Windows asks for permission. An offered driver that is older than yours is left alone,
+  because Windows Update's optional list often holds older drivers and installing everything
+  could take a PC backwards. The drivers only ever come from Windows Update, and Windows does
+  the downloading and installing. SecHUD never fetches a driver from anywhere else and never
+  points you at a driver download site. It never accepts licence terms for you either: a
+  driver that wants that stays in Windows Update for you to decide.
 - **Save a report** writes the whole list to a text file in `Documents\SecHUD Reports`, with
   nothing that names you or the PC.
 - **Back up my drivers** has Windows' own `pnputil` copy every driver that did not come with

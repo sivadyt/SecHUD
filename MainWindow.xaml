@@ -934,7 +934,7 @@
                     <!-- Updates: only what Windows Update itself offers -->
                     <DockPanel LastChildFill="False" Margin="0,26,0,6">
                         <TextBlock DockPanel.Dock="Left" Text="Driver updates" Style="{StaticResource SectionHead}"/>
-                        <TextBlock DockPanel.Dock="Right" Text="Only from Windows Update. SecHUD never downloads or installs a driver." Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
+                        <TextBlock DockPanel.Dock="Right" Text="Only from Windows Update. Windows does the downloading and installing." Style="{StaticResource SoftText}" VerticalAlignment="Bottom"/>
                     </DockPanel>
                     <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,4">
                         <StackPanel>
@@ -946,15 +946,30 @@
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Title}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                                 <TextBlock Text="{Binding Detail}" Style="{StaticResource SoftText}" FontSize="15"/>
+                                                <TextBlock Text="{Binding Verdict}" FontSize="15" TextWrapping="Wrap" Margin="0,2,0,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="FontFamily" Value="{StaticResource HudFont}"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding WillInstall}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{StaticResource CyanBrush}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource PlateButton}" Background="{StaticResource PlateCyanBrush}" Content="Update drivers now" Command="{Binding UpdateDriversCommand}" IsEnabled="{Binding CanUpdateDrivers}" Margin="0,0,14,0"
+                                        ToolTip="Checks Windows Update, then has it install the offered drivers that are newer than the ones you have. It shows you the list and asks first."/>
                                 <Button Style="{StaticResource OutlineButton}" Content="Check Windows Update" Command="{Binding CheckDriverUpdatesCommand}" IsEnabled="{Binding CanCheckDriverUpdates}"/>
                                 <Button Style="{StaticResource TextLinkButton}" Content="Open Windows Update" Command="{Binding OpenWindowsUpdateCommand}" Margin="16,0,0,0" VerticalAlignment="Center"
-                                        ToolTip="Opens Optional updates in Windows Settings, where driver updates are installed"/>
+                                        ToolTip="Opens Optional updates in Windows Settings, where you can install any driver update yourself"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -1026,7 +1041,7 @@
                     </ItemsControl>
                     <TextBlock Text="{Binding DriversListNote}" Style="{StaticResource SoftText}" FontSize="15" Foreground="{StaticResource TextBrush}" Margin="0,12,0,0"/>
                     <TextBlock Style="{StaticResource SoftText}" Margin="0,6,0,0"
-                               Text="Signed means Windows can check who made the driver. A driver marked Old is more than 5 years old, which is fine as long as the device works. For a driver Windows Update does not offer, use the website of whoever made the PC or the device, never a driver download site."/>
+                               Text="Signed means Windows can check who made the driver. A driver marked Old is more than 5 years old, which is fine as long as the device works. Update drivers now only installs what Windows Update offers, and only when it is newer than what you have. For anything else, use the website of whoever made the PC or the device, never a driver download site."/>
                 </StackPanel>
             </ScrollViewer>
             </Grid>

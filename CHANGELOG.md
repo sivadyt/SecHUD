@@ -3,6 +3,20 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 1.0.2
+
+- **Update drivers now.** The Drivers tab has a new button. One press checks Windows Update and
+  then has it download and install the driver updates that are newer than the drivers you
+  already have, or that are for a device that is not working. It shows you the list and asks
+  first, and Windows asks for permission.
+- **Older drivers are left alone.** Windows Update's optional list often offers drivers that
+  are older than the one you have. Each offered driver now says whether it is newer, and the
+  ones that are not are never installed by the button. You can still install those yourself in
+  Windows Update.
+- Drivers still only come from Windows Update, and Windows does the downloading and
+  installing. Making a driver backup first is a good idea, and the button reminds you if you
+  have none.
+
 ## 1.0.1
 
 - **A new icon.** The taskbar, the tray and the shortcuts now show the same red plate and

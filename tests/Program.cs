@@ -2884,6 +2884,71 @@ static partial class Tests
         Check("the backup command is Windows' own export of every non-Windows driver", Drivers.BackupArguments("C:\\Users\\ty\\Documents\\SecHUD Driver Backups\\2026-12-09 1500\\") == "/export-driver * \"C:\\Users\\ty\\Documents\\SecHUD Driver Backups\\2026-12-09 1500\""
             && Drivers.PnpUtil.EndsWith("pnputil.exe") && Drivers.RestoreSteps("D:\\Backup").Contains("D:\\Backup") && Drivers.RestoreSteps("D:\\Backup").Contains("SecHUD does not install drivers itself"));
 
+        // Which offered updates are worth installing.
+        const string goodId = "12345678-1234-1234-1234-123456789abc";
+        Func<string, DateTime?, DriverUpdate> offer = (device, date) => new DriverUpdate { Id = goodId, Title = "An update", Device = device, Date = date };
+        DriverUpdate judged = offer("Old Network Card", now.AddMonths(-2));
+        Drivers.Judge(judged, drivers, problems);
+        Check("an offered driver newer than the installed one is put in", judged.Install && judged.Verdict == "Newer than the driver you have, which is from Dec 2020.");
+        judged = offer("zeta graphics card", now.AddYears(-2));
+        Drivers.Judge(judged, drivers, problems);
+        Check("an offered driver that is older than the installed one is left alone", !judged.Install && judged.Verdict == "Not newer than the driver you have, which is from Aug 2026. SecHUD leaves it alone.");
+        judged = offer("Zeta Graphics Card", now.AddMonths(-4));
+        Drivers.Judge(judged, drivers, problems);
+        Check("the same date is not newer", !judged.Install && judged.Verdict.StartsWith("Not newer"));
+        judged = offer("Bluetooth USB Adapter", now.AddYears(-3));
+        Drivers.Judge(judged, drivers, problems);
+        Check("a driver for a device that is not working is put in whatever its date", judged.Install && judged.Verdict == "This device is not working, and this driver is for it.");
+        // Windows Update often names a device differently from Device Manager. The hardware ID settles it.
+        var byId = new List<DriverInfo> { new DriverInfo { Device = "Intel(R) UHD Graphics", Version = "31.0.101.5186", Date = now.AddMonths(-10), HardwareIds = new List<string> { @"PCI\VEN_8086&DEV_9A49&SUBSYS_0A6B1028&REV_01", @"PCI\VEN_8086&DEV_9A49" } } };
+        judged = offer("Intel Corporation Display", now.AddYears(-4)); judged.HardwareId = @"pci\ven_8086&dev_9a49";
+        Drivers.Judge(judged, byId, null);
+        bool olderById = !judged.Install && judged.Verdict.StartsWith("Not newer than the driver you have");
+        judged = offer("Intel Corporation Display", now.AddMonths(-1)); judged.HardwareId = @"PCI\VEN_8086&DEV_9A49";
+        Drivers.Judge(judged, byId, null);
+        bool newerById = judged.Install;
+        judged = offer("", now.AddMonths(-1)); judged.HardwareId = @"PCI\VEN_8086&DEV_0000";
+        Drivers.Judge(judged, byId, null);
+        Check("a driver is matched to its device by hardware ID even when the names differ", olderById && newerById && !judged.Install && judged.Verdict.StartsWith("SecHUD could not find the driver you have"));
+        judged = offer("Mystery Device", now.AddYears(-3)); judged.HardwareId = @"USB\VID_1234&PID_0001";
+        Drivers.Judge(judged, byId, new List<DeviceProblem> { new DeviceProblem { Device = "Unknown device", Code = 28, HardwareIds = new List<string> { @"USB\VID_1234&PID_0001" } } });
+        Check("a device with no driver at all gets the one Windows Update has for it", judged.Install && judged.Verdict == "This device is not working, and this driver is for it.");
+
+        judged = offer("Something Not Installed", now);
+        Drivers.Judge(judged, drivers, problems);
+        bool unknownLeft = !judged.Install && judged.Verdict.StartsWith("SecHUD could not find the driver you have for this device");
+        judged = offer("Alpha Mouse", now);
+        Drivers.Judge(judged, drivers, problems);
+        Check("a driver that cannot be compared is left alone, with where to install it yourself", unknownLeft && !judged.Install && judged.Verdict.EndsWith("You can still install it yourself in Windows Update."));
+        judged = offer("Old Network Card", now); judged.NeedsLicence = true;
+        Drivers.Judge(judged, drivers, problems);
+        bool licenceLeft = !judged.Install && judged.Verdict.StartsWith("Windows wants licence terms accepted for this one, and SecHUD does not accept terms for you.");
+        judged = offer("Old Network Card", null);
+        Drivers.Judge(judged, drivers, problems);
+        bool undatedLeft = !judged.Install;
+        judged = offer("Old Network Card", now); judged.Id = "not-an-id";
+        Drivers.Judge(judged, drivers, problems);
+        Check("licence terms, no date or no proper ID all mean SecHUD leaves it alone", licenceLeft && undatedLeft && !judged.Install && judged.Verdict.StartsWith("SecHUD could not tell which device"));
+
+        string installLine = Drivers.InstallArguments("C:\\Users\\ty\\AppData\\Local\\SecHUD\\result.txt", new[] { goodId, "not an id", "x\" & calc", null, "11111111-2222-3333-4444-555555555555" });
+        Check("the install request names updates by Windows Update ID and nothing else", installLine == "--install-driver-updates=\"C:\\Users\\ty\\AppData\\Local\\SecHUD\\result.txt\" " + goodId + " 11111111-2222-3333-4444-555555555555"
+            && Drivers.IsUpdateId(goodId) && !Drivers.IsUpdateId("{" + goodId + "}") && !Drivers.IsUpdateId("") && !Drivers.IsUpdateId(null));
+        string[] request = Drivers.ParseInstallArguments(new[] { "--install-driver-updates=C:\\x\\result.txt", goodId, "--tray", "rm -rf", "11111111-2222-3333-4444-555555555555" });
+        Check("it is read back the same way, and anything that is not an ID is dropped", request != null && request.SequenceEqual(new[] { "C:\\x\\result.txt", goodId, "11111111-2222-3333-4444-555555555555" })
+            && Drivers.ParseInstallArguments(new[] { "--tray" }) == null && Drivers.ParseInstallArguments(new string[0]) == null && Drivers.ParseInstallArguments(null) == null
+            && Drivers.ParseInstallArguments(new[] { "--install-driver-updates=" }) == null && Drivers.ParseInstallArguments(new[] { "--demo", "--install-driver-updates=x" }) == null);
+
+        string resultFile = Path.Combine(Path.GetTempPath(), "sechud-driver-result-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(resultFile, "ok\tAcme - Net - 10.2\nok\tBeta - Audio - 3\nfailed\tGamma - Display - 1\tWindows error 0x80240022\nrestart\njunk line\n");
+        DriverInstallResult installed = Drivers.ReadInstallResult(resultFile);
+        Check("the result file is read into what went in, what did not and whether to restart", installed.Installed.SequenceEqual(new[] { "Acme - Net - 10.2", "Beta - Audio - 3" })
+            && installed.Failed.SequenceEqual(new[] { "Gamma - Display - 1 (Windows error 0x80240022)" }) && installed.Restart
+            && Drivers.Summary(installed) == "Windows installed 2 drivers. 1 did not go in: Gamma - Display - 1 (Windows error 0x80240022). Restart the PC to finish.");
+        File.WriteAllText(resultFile, "error\tThe service is stopped.\n");
+        Check("a Windows Update that could not be reached is said so, and a missing file means nothing was installed", Drivers.Summary(Drivers.ReadInstallResult(resultFile)) == "Nothing was installed. Windows Update said: The service is stopped."
+            && Drivers.Summary(Drivers.ReadInstallResult(resultFile + ".nope")) == "Nothing was installed." && Drivers.Summary(null) == "Nothing was installed.");
+        File.Delete(resultFile);
+
         Func<List<DriverInfo>> realDrivers = Drivers.DriverReader;
         Func<List<DeviceProblem>> realProblems = Drivers.ProblemReader;
         Func<List<DriverUpdate>> realUpdates = Drivers.UpdateReader;
@@ -2910,7 +2975,12 @@ static partial class Tests
             };
             Drivers.DriverReader = () => drivers.Where(d => d != null).ToList();
             Drivers.ProblemReader = () => problems.Where(p => p != null).ToList();
-            Drivers.UpdateReader = () => new List<DriverUpdate> { new DriverUpdate { Title = "Acme - Net - 10.2", Detail = "For Old Network Card, by Acme. Dated May 2026." } };
+            const string newerId = "aaaaaaaa-1111-2222-3333-444444444444", olderId = "bbbbbbbb-1111-2222-3333-444444444444";
+            Drivers.UpdateReader = () => new List<DriverUpdate>
+            {
+                new DriverUpdate { Id = newerId, Title = "Acme - Net - 10.2", Device = "Old Network Card", Date = DateTime.Now.AddMonths(-6), Detail = "For Old Network Card, by Acme." },
+                new DriverUpdate { Id = olderId, Title = "Zeta - Display - 20.0", Device = "Zeta Graphics Card", Date = DateTime.Now.AddYears(-3), Detail = "For Zeta Graphics Card, by Zeta." }
+            };
             Drivers.Runner = exporting;
             Elevation.StateReader = () => Elevation.Able;
 
@@ -2936,15 +3006,67 @@ static partial class Tests
             vm.DriverFilter = "";
             vm.ShowWindowsDrivers = false;
 
-            Check("updates are not looked up until asked", vm.DriverUpdates.Count == 0 && vm.DriverUpdateStatus.StartsWith("Not checked yet.") && vm.CanCheckDriverUpdates);
+            Check("updates are not looked up until asked", vm.DriverUpdates.Count == 0 && vm.DriverUpdateStatus.StartsWith("Not checked yet.") && vm.CanCheckDriverUpdates && vm.CanUpdateDrivers);
+            answer = false;
+            vm.UpdateDriversCommand.Execute(null);
+            for (int i = 0; i < 400 && (asked.Count == 0 || !vm.CanCheckDriverUpdates); i++) Thread.Sleep(25);
+            Check("one press of Update drivers now asks Windows Update itself, then lists what would go in and waits for a yes", vm.DriverUpdates.Count == 2 && asked.Count == 1
+                && asked[0].StartsWith("Update 1 driver now?") && asked[0].Contains("Acme - Net - 10.2") && vm.DriverUpdateStatus.StartsWith("Windows Update has 2 driver updates"));
             vm.CheckDriverUpdatesCommand.Execute(null);
             for (int i = 0; i < 400 && (vm.DriverUpdates.Count == 0 || !vm.CanCheckDriverUpdates); i++) Thread.Sleep(25);
-            Check("what Windows Update offers is listed, with where to install it", vm.DriverUpdates.Count == 1 && vm.DriverUpdates[0].Title == "Acme - Net - 10.2"
-                && vm.DriverUpdateStatus == "Windows Update has 1 driver update for this PC. Install them in Windows Update, under Optional updates.");
+            Check("what Windows Update offers is listed, and each is compared with the driver that is installed", vm.DriverUpdates.Count == 2 && vm.DriverUpdates[0].Title == "Acme - Net - 10.2"
+                && vm.DriverUpdates[0].WillInstall && vm.DriverUpdates[0].Verdict.StartsWith("Newer than the driver you have, which is from ")
+                && !vm.DriverUpdates[1].WillInstall && vm.DriverUpdates[1].Verdict.StartsWith("Not newer than the driver you have") && vm.DriverUpdates[1].Verdict.EndsWith("SecHUD leaves it alone.")
+                && vm.DriverUpdateStatus == "Windows Update has 2 driver updates for this PC. 1 is newer than what you have." && vm.CanUpdateDrivers);
+
+            // Update drivers now.
+            var installs = new List<string>();
+            string installOutcome = "ok\tAcme - Net - 10.2\nrestart\n";
+            Func<string, string, int, bool, ToolRun> realRunnerHere = Drivers.Runner;
+            Drivers.Runner = (exe, arguments, seconds, elevated) =>
+            {
+                installs.Add((elevated ? "as administrator " : "as is ") + arguments);
+                string[] parsed = Drivers.ParseInstallArguments(new[] { arguments.Substring(0, arguments.LastIndexOf('"') + 1) }.Concat(arguments.Substring(arguments.LastIndexOf('"') + 1).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).ToArray());
+                if (installOutcome == null) return new ToolRun { Started = false, Error = "declined" };
+                File.WriteAllText(parsed[0], installOutcome);
+                return new ToolRun { Started = true, ExitCode = 0 };
+            };
+            int askedBefore = asked.Count;
+            answer = false;
+            vm.UpdateDriversCommand.Execute(null);
+            Check("Update drivers now lists what will go in, says Windows does it, and asks first", asked.Count == askedBefore + 1 && asked.Last().StartsWith("Update 1 driver now?") && asked.Last().Contains("Acme - Net - 10.2")
+                && !asked.Last().Contains("Zeta - Display") && asked.Last().Contains("Windows Update downloads and installs it. SecHUD only asks it to.") && asked.Last().Contains("restart")
+                && asked.Last().Contains("You have no driver backup yet") && asked.Last().Contains("Windows asks for permission") && installs.Count == 0);
+            answer = true;
+            installOutcome = null;
+            vm.UpdateDriversCommand.Execute(null);
+            for (int i = 0; i < 400 && !vm.DriverUpdateStatus.StartsWith("Windows was not given"); i++) Thread.Sleep(25);
+            for (int i = 0; i < 100 && !vm.CanCheckDriverUpdates; i++) Thread.Sleep(25);
+            Check("a no at Windows' prompt installs nothing and says so", vm.DriverUpdateStatus == "Windows was not given permission, so nothing was installed." && installs.Count == 1 && vm.DriverUpdates.Count == 2 && vm.CanUpdateDrivers);
+            installOutcome = "ok\tAcme - Net - 10.2\nrestart\n";
+            vm.UpdateDriversCommand.Execute(null);
+            for (int i = 0; i < 400 && !vm.DriverUpdateStatus.StartsWith("Windows installed"); i++) Thread.Sleep(25);
+            for (int i = 0; i < 100 && !vm.CanCheckDriverUpdates; i++) Thread.Sleep(25);
+            Check("a yes has Windows install only the newer driver, by its Windows Update ID", installs.Count == 2 && installs[1].StartsWith("as administrator --install-driver-updates=\"") && installs[1].EndsWith("\" " + newerId)
+                && !installs[1].Contains(olderId));
+            Check("the result says what went in and that a restart finishes it", vm.DriverUpdateStatus == "Windows installed 1 driver. Restart the PC to finish." && vm.FooterNote == "Drivers updated. Restart the PC to finish."
+                && vm.Events.Any(e => (e.RawMessage ?? e.Message ?? "").Contains("Windows Update installed 1 driver updates: Acme - Net - 10.2")));
+            Check("what went in is taken off the list, and the older one is still left alone", vm.DriverUpdates.Count == 1 && vm.DriverUpdates[0].Title == "Zeta - Display - 20.0"
+                && !File.Exists(Path.Combine(Store.Dir, "driver-update-result.txt")));
+            int askedAfter = asked.Count;
+            vm.UpdateDriversCommand.Execute(null);
+            Check("pressing it again with only an older driver on offer installs nothing and says why", installs.Count == 2 && asked.Count == askedAfter
+                && vm.FooterNote == "Nothing to install: none of the offered drivers is newer than what you have.");
+            Drivers.Runner = realRunnerHere;
+            for (int i = 0; i < 100 && vm.DriversTitle.StartsWith("Looking"); i++) Thread.Sleep(25);
+            Thread.Sleep(150);
             Drivers.UpdateReader = () => new List<DriverUpdate>();
             vm.CheckDriverUpdatesCommand.Execute(null);
             for (int i = 0; i < 400 && !vm.DriverUpdateStatus.StartsWith("Windows Update has no"); i++) Thread.Sleep(25);
-            Check("no updates is said plainly", vm.DriverUpdates.Count == 0 && vm.DriverUpdateStatus.StartsWith("Windows Update has no driver updates for this PC. Checked "));
+            Check("no updates is said plainly, and there is nothing to install", vm.DriverUpdates.Count == 0 && vm.DriverUpdateStatus.StartsWith("Windows Update has no driver updates for this PC. Checked "));
+            for (int i = 0; i < 100 && !vm.CanUpdateDrivers; i++) Thread.Sleep(25);
+            vm.UpdateDriversCommand.Execute(null);
+            Check("with nothing on offer the button says so and Windows is not asked for anything", vm.FooterNote == "Windows Update has no driver updates for this PC.");
             Drivers.UpdateReader = () => { throw new InvalidOperationException("The service is stopped."); };
             for (int i = 0; i < 100 && !vm.CanCheckDriverUpdates; i++) Thread.Sleep(25);
             vm.CheckDriverUpdatesCommand.Execute(null);
@@ -2952,6 +3074,8 @@ static partial class Tests
             Check("a Windows Update that cannot be asked is reported, with the way to look yourself", vm.DriverUpdateStatus == "Windows Update could not be asked: The service is stopped. You can still look yourself with Open Windows Update.");
 
             // Backup.
+            asked.Clear();
+            answer = false;
             Check("there is no backup to open at first", !vm.HasDriverBackup && vm.DriverBackupStatus == "No backup made yet." && vm.CanBackupDrivers);
             vm.BackupDriversCommand.Execute(null);
             Check("a backup says where it goes and that Windows will ask, and waits for a yes", asked.Count == 1 && asked[0].StartsWith("Back up your drivers?") && asked[0].Contains(scratch)
@@ -3004,10 +3128,12 @@ static partial class Tests
             demo.Confirm = question => true;
             demo.LoadDrivers();
             demo.CheckDriverUpdatesCommand.Execute(null);
+            bool demoOffers = demo.CanUpdateDrivers && demo.DriverUpdates.Count == 2 && demo.DriverUpdates[0].WillInstall && !demo.DriverUpdates[1].WillInstall;
+            demo.UpdateDriversCommand.Execute(null);
             demo.BackupDriversCommand.Execute(null);
             demo.SaveDriverReportCommand.Execute(null);
-            Check("the demo's drivers are made up, and nothing is read, backed up or saved", demo.DriversTitle == "One device is not working." && demo.DriverRows.Count == 6 && demo.DriverUpdates.Count == 2
-                && runs.Count == 0 && demo.FooterNote.StartsWith("Demo:") && !demo.HasDriverBackup);
+            Check("the demo's drivers are made up, and nothing is read, installed, backed up or saved", demo.DriversTitle == "One device is not working." && demo.DriverRows.Count == 6 && demo.DriverUpdates.Count == 2
+                && demoOffers && runs.Count == 0 && demo.FooterNote.StartsWith("Demo:") && !demo.HasDriverBackup);
         }
         finally
         {
@@ -3042,6 +3168,19 @@ static partial class Tests
 
                 var search = System.Threading.Tasks.Task.Run(() => { try { return "found " + Drivers.UpdateReader().Count; } catch (Exception ex) { return "could not be asked: " + ex.GetType().Name; } });
                 Console.WriteLine("INFO  real Windows Update driver search: " + (search.Wait(90000) ? search.Result : "still running after 90 seconds"));
+
+                // The real "Update drivers now" path, asked for an update that does not exist: Windows Update is
+                // searched for real, nothing matches, so nothing is downloaded or installed.
+                string realResult = Path.Combine(Path.GetTempPath(), "sechud-driver-install-" + Guid.NewGuid().ToString("N") + ".txt");
+                var install = System.Threading.Tasks.Task.Run(() => Drivers.RunInstall(realResult, new[] { "00000000-0000-0000-0000-000000000001" }));
+                if (install.Wait(120000))
+                {
+                    DriverInstallResult asked = Drivers.ReadInstallResult(realResult);
+                    Console.WriteLine("INFO  real install request for an update that is not there: exit " + install.Result + ", installed " + asked.Installed.Count + ", not installed " + asked.Failed.Count + ", error " + (asked.Error ?? "none"));
+                    Check("asking Windows Update to install an update it does not have installs nothing and says so", asked.Installed.Count == 0 && (asked.Failed.Count == 1 || !string.IsNullOrEmpty(asked.Error)));
+                }
+                else Console.WriteLine("INFO  real install request: still running after 2 minutes");
+                try { File.Delete(realResult); } catch { }
             }
         }
     }

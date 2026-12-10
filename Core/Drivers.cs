@@ -19,6 +19,8 @@ namespace SecHUD
         public string Kind { get; set; }
         public string Inf { get; set; }
         public bool Signed { get; set; }
+        /// <summary>The device's hardware IDs, which is how Windows itself matches a driver to a device.</summary>
+        public List<string> HardwareIds { get; set; }
     }
 
     /// <summary>A device Windows says is not working, with Device Manager's problem number.</summary>
@@ -26,6 +28,7 @@ namespace SecHUD
     {
         public string Device { get; set; }
         public int Code { get; set; }
+        public List<string> HardwareIds { get; set; }
     }
 
     /// <summary>One line of the driver list, in words.</summary>
@@ -42,14 +45,38 @@ namespace SecHUD
     /// <summary>A driver update Windows Update is offering.</summary>
     public class DriverUpdate
     {
+        /// <summary>Windows Update's own ID for it. This is what "Update drivers now" passes back to Windows.</summary>
+        public string Id { get; set; }
         public string Title { get; set; }
         public string Detail { get; set; }
+        /// <summary>The device it is for, as Windows Update names it.</summary>
+        public string Device { get; set; }
+        /// <summary>The hardware ID the driver is for.</summary>
+        public string HardwareId { get; set; }
+        public DateTime? Date { get; set; }
+        /// <summary>True when Windows wants licence terms accepted first. SecHUD never accepts terms for anyone.</summary>
+        public bool NeedsLicence { get; set; }
+        /// <summary>True when it is newer than the driver that is installed, so "Update drivers now" includes it.</summary>
+        public bool Install { get; set; }
+        public string Verdict { get; set; }
+    }
+
+    /// <summary>What came of "Update drivers now".</summary>
+    public class DriverInstallResult
+    {
+        public DriverInstallResult() { Installed = new List<string>(); Failed = new List<string>(); }
+        public List<string> Installed { get; private set; }
+        /// <summary>Title and why, for each one that did not go in.</summary>
+        public List<string> Failed { get; private set; }
+        public bool Restart { get; set; }
+        public string Error { get; set; }
     }
 
     /// <summary>
     /// Drivers: what is installed, which devices have a problem, what Windows Update offers, and a backup.
-    /// SecHUD reads all of it from Windows. It never downloads or installs a driver itself: updates are
-    /// installed by Windows Update, and a backup is made by Windows' own pnputil.
+    /// SecHUD reads all of it from Windows. It never fetches a driver from anywhere itself: "Update drivers
+    /// now" asks Windows Update to download and install what Windows Update offers, and a backup is made by
+    /// Windows' own pnputil.
     /// </summary>
     public static class Drivers
     {
@@ -197,6 +224,115 @@ namespace SecHUD
             return text.ToString();
         }
 
+        // ---- updates ----
+
+        /// <summary>
+        /// Decides whether an offered update is worth installing. Windows Update's optional list often holds
+        /// drivers that are OLDER than the one already installed, so "install everything" could take a PC
+        /// backwards. Only an update newer than the installed driver for the same device is put in, or one
+        /// for a device that is not working.
+        /// </summary>
+        public static void Judge(DriverUpdate update, IEnumerable<DriverInfo> drivers, IEnumerable<DeviceProblem> problems)
+        {
+            if (update == null) return;
+            update.Install = false;
+            const string elsewhere = " You can still install it yourself in Windows Update.";
+            if (update.NeedsLicence)
+            {
+                update.Verdict = "Windows wants licence terms accepted for this one, and SecHUD does not accept terms for you." + elsewhere;
+                return;
+            }
+            string device = (update.Device ?? "").Trim();
+            string hardware = (update.HardwareId ?? "").Trim();
+            if ((device.Length == 0 && hardware.Length == 0) || !update.Date.HasValue || !IsUpdateId(update.Id))
+            {
+                update.Verdict = "SecHUD could not tell which device this is for, so it leaves it alone." + elsewhere;
+                return;
+            }
+            // The hardware ID is how Windows matches a driver to a device, so it is tried first. The name is the fallback.
+            Func<string, List<string>, bool> same = (name, ids) =>
+                (hardware.Length > 0 && ids != null && ids.Any(i => string.Equals((i ?? "").Trim(), hardware, StringComparison.OrdinalIgnoreCase)))
+                || (device.Length > 0 && string.Equals((name ?? "").Trim(), device, StringComparison.OrdinalIgnoreCase));
+            List<DriverInfo> installed = (drivers ?? new List<DriverInfo>()).Where(d => d != null && same(d.Device, d.HardwareIds)).ToList();
+            bool broken = (problems ?? new List<DeviceProblem>()).Any(p => p != null && IsRealProblem(p.Code) && same(p.Device, p.HardwareIds));
+            if (broken)
+            {
+                update.Install = true;
+                update.Verdict = "This device is not working, and this driver is for it.";
+                return;
+            }
+            DateTime? newest = installed.Where(d => d.Date.HasValue).Select(d => d.Date).OrderByDescending(d => d).FirstOrDefault();
+            if (!newest.HasValue)
+            {
+                update.Verdict = "SecHUD could not find the driver you have for this device, so it cannot tell if this is newer. It leaves it alone." + elsewhere;
+                return;
+            }
+            if (update.Date.Value.Date > newest.Value.Date)
+            {
+                update.Install = true;
+                update.Verdict = "Newer than the driver you have, which is from " + DateText(newest) + ".";
+                return;
+            }
+            update.Verdict = "Not newer than the driver you have, which is from " + DateText(newest) + ". SecHUD leaves it alone.";
+        }
+
+        /// <summary>The argument that makes SecHUD.exe install the named updates and write what happened to a file.</summary>
+        public const string InstallFlag = "--install-driver-updates=";
+
+        public static string InstallArguments(string resultFile, IEnumerable<string> ids)
+        {
+            return InstallFlag + "\"" + resultFile + "\" " + string.Join(" ", (ids ?? new string[0]).Where(IsUpdateId));
+        }
+
+        /// <summary>An update is named by the ID Windows Update gave it, and nothing else is passed along.</summary>
+        public static bool IsUpdateId(string text)
+        {
+            Guid id;
+            return !string.IsNullOrWhiteSpace(text) && text.Length == 36 && Guid.TryParse(text, out id);
+        }
+
+        /// <summary>The result file and the update IDs from a command line, or null when it is not an install request.</summary>
+        public static string[] ParseInstallArguments(string[] arguments)
+        {
+            if (arguments == null || arguments.Length == 0 || arguments[0] == null || !arguments[0].StartsWith(InstallFlag, StringComparison.OrdinalIgnoreCase)) return null;
+            string file = arguments[0].Substring(InstallFlag.Length).Trim('"');
+            if (file.Length == 0) return null;
+            return new[] { file }.Concat(arguments.Skip(1).Where(IsUpdateId)).ToArray();
+        }
+
+        public static DriverInstallResult ReadInstallResult(string resultFile)
+        {
+            var result = new DriverInstallResult();
+            string[] lines;
+            try { lines = File.Exists(resultFile) ? File.ReadAllLines(resultFile) : new string[0]; }
+            catch { lines = new string[0]; }
+            foreach (string line in lines)
+            {
+                string[] parts = line.Split('\t');
+                if (parts[0] == "ok" && parts.Length > 1) result.Installed.Add(parts[1]);
+                else if (parts[0] == "failed" && parts.Length > 1) result.Failed.Add(parts[1] + (parts.Length > 2 && parts[2].Length > 0 ? " (" + parts[2] + ")" : ""));
+                else if (parts[0] == "restart") result.Restart = true;
+                else if (parts[0] == "error" && parts.Length > 1) result.Error = parts[1];
+            }
+            return result;
+        }
+
+        public static string Summary(DriverInstallResult result)
+        {
+            if (result == null) return "Nothing was installed.";
+            int done = result.Installed.Count, failed = result.Failed.Count;
+            if (done == 0 && failed == 0) return string.IsNullOrEmpty(result.Error) ? "Nothing was installed." : "Nothing was installed. Windows Update said: " + result.Error;
+            string text = done == 0 ? "No driver was installed." : "Windows installed " + done + (done == 1 ? " driver." : " drivers.");
+            if (failed > 0) text += " " + failed + (failed == 1 ? " did not go in: " : " did not go in: ") + string.Join("; ", result.Failed) + ".";
+            if (result.Restart) text += " Restart the PC to finish.";
+            return text;
+        }
+
+        public static string SelfExe()
+        {
+            return Path.Combine(Updater.AppDir, Updater.ExeName);
+        }
+
         // ---- backup ----
 
         /// <summary>Where a backup made now goes: one dated folder per backup, under Documents.</summary>
@@ -256,9 +392,10 @@ namespace SecHUD
         private static List<DriverInfo> ReadDrivers()
         {
             var drivers = new List<DriverInfo>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new Dictionary<string, DriverInfo>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, List<string>> hardware = ReadHardwareIds();
             using (var searcher = new System.Management.ManagementObjectSearcher(@"root\cimv2",
-                "SELECT DeviceName, Manufacturer, DriverProviderName, DriverVersion, DriverDate, DeviceClass, InfName, IsSigned FROM Win32_PnPSignedDriver"))
+                "SELECT DeviceID, DeviceName, Manufacturer, DriverProviderName, DriverVersion, DriverDate, DeviceClass, InfName, IsSigned FROM Win32_PnPSignedDriver"))
             {
                 foreach (System.Management.ManagementBaseObject item in searcher.Get())
                 {
@@ -267,9 +404,17 @@ namespace SecHUD
                     // Windows lists bare slots and ports with no driver behind them. They are not drivers.
                     if (device.Length == 0 || version.Length == 0) continue;
                     string inf = Convert.ToString(item["InfName"] ?? "").Trim();
-                    if (!seen.Add(device + "|" + inf + "|" + version)) continue;
+                    List<string> ids;
+                    if (!hardware.TryGetValue(Convert.ToString(item["DeviceID"] ?? "").Trim(), out ids)) ids = new List<string>();
+                    DriverInfo known;
+                    // Two of the same device share one line, and the line keeps the hardware IDs of both.
+                    if (seen.TryGetValue(device + "|" + inf + "|" + version, out known))
+                    {
+                        foreach (string id in ids) if (!known.HardwareIds.Contains(id, StringComparer.OrdinalIgnoreCase)) known.HardwareIds.Add(id);
+                        continue;
+                    }
                     object signed = item["IsSigned"];
-                    drivers.Add(new DriverInfo
+                    var driver = new DriverInfo
                     {
                         Device = device,
                         Maker = Convert.ToString(item["Manufacturer"] ?? "").Trim(),
@@ -278,26 +423,56 @@ namespace SecHUD
                         Date = Defender.ParseCimTime(Convert.ToString(item["DriverDate"] ?? "")),
                         Kind = Convert.ToString(item["DeviceClass"] ?? "").Trim(),
                         Inf = inf,
-                        Signed = signed == null || Convert.ToBoolean(signed)
-                    });
+                        Signed = signed == null || Convert.ToBoolean(signed),
+                        HardwareIds = new List<string>(ids)
+                    };
+                    seen[device + "|" + inf + "|" + version] = driver;
+                    drivers.Add(driver);
                 }
             }
             return drivers;
+        }
+
+        /// <summary>Every device's hardware IDs, by the device's own ID. Empty if Windows will not say: the names still work.</summary>
+        private static Dictionary<string, List<string>> ReadHardwareIds()
+        {
+            var all = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (var searcher = new System.Management.ManagementObjectSearcher(@"root\cimv2", "SELECT DeviceID, HardwareID FROM Win32_PnPEntity"))
+                {
+                    foreach (System.Management.ManagementBaseObject item in searcher.Get())
+                    {
+                        string id = Convert.ToString(item["DeviceID"] ?? "").Trim();
+                        if (id.Length > 0) all[id] = IdList(item["HardwareID"]);
+                    }
+                }
+            }
+            catch (Exception ex) { Store.LogError("hardware ids", ex); }
+            return all;
+        }
+
+        private static List<string> IdList(object value)
+        {
+            var ids = value as string[];
+            return ids == null ? new List<string>() : ids.Where(i => !string.IsNullOrWhiteSpace(i)).Select(i => i.Trim()).ToList();
         }
 
         private static List<DeviceProblem> ReadProblems()
         {
             var problems = new List<DeviceProblem>();
             using (var searcher = new System.Management.ManagementObjectSearcher(@"root\cimv2",
-                "SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
+                "SELECT Name, HardwareID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
             {
                 foreach (System.Management.ManagementBaseObject item in searcher.Get())
                 {
-                    problems.Add(new DeviceProblem { Device = Convert.ToString(item["Name"] ?? "").Trim(), Code = Convert.ToInt32(item["ConfigManagerErrorCode"] ?? 0) });
+                    problems.Add(new DeviceProblem { Device = Convert.ToString(item["Name"] ?? "").Trim(), Code = Convert.ToInt32(item["ConfigManagerErrorCode"] ?? 0), HardwareIds = IdList(item["HardwareID"]) });
                 }
             }
             return problems;
         }
+
+        private const string UpdateQuery = "IsInstalled=0 and Type='Driver' and IsHidden=0";
 
         /// <summary>
         /// Asks Windows Update which driver updates it has for this PC. This is the same search Windows does
@@ -310,22 +485,108 @@ namespace SecHUD
             if (type == null) throw new InvalidOperationException("Windows Update is not available on this PC.");
             dynamic session = Activator.CreateInstance(type);
             dynamic searcher = session.CreateUpdateSearcher();
-            dynamic result = searcher.Search("IsInstalled=0 and Type='Driver' and IsHidden=0");
+            dynamic result = searcher.Search(UpdateQuery);
             foreach (dynamic update in result.Updates)
             {
-                string title = Convert.ToString(update.Title);
-                string detail = "";
+                var found = new DriverUpdate { Title = Convert.ToString(update.Title), Detail = "" };
+                try { found.Id = Convert.ToString(update.Identity.UpdateID); } catch { }
+                try { found.NeedsLicence = !Convert.ToBoolean(update.EulaAccepted); } catch { }
                 try
                 {
-                    string model = Convert.ToString(update.DriverModel);
+                    try { found.HardwareId = Convert.ToString(update.DriverHardwareID); } catch { }
+                    found.Device = Convert.ToString(update.DriverModel);
                     string maker = Convert.ToString(update.DriverManufacturer);
-                    DateTime date = Convert.ToDateTime(update.DriverVerDate);
-                    detail = "For " + model + (string.IsNullOrWhiteSpace(maker) ? "" : ", by " + maker) + ". Dated " + date.ToString("MMM yyyy", CultureInfo.InvariantCulture) + ".";
+                    found.Date = Convert.ToDateTime(update.DriverVerDate);
+                    found.Detail = "For " + found.Device + (string.IsNullOrWhiteSpace(maker) ? "" : ", by " + maker) + ". Dated " + found.Date.Value.ToString("MMM yyyy", CultureInfo.InvariantCulture) + ".";
                 }
                 catch { }
-                updates.Add(new DriverUpdate { Title = title, Detail = detail });
+                updates.Add(found);
             }
             return updates;
+        }
+
+        /// <summary>
+        /// "Update drivers now", run by a copy of SecHUD that Windows has given administrator rights. It asks
+        /// Windows Update to download and install the named updates and writes what happened to the file,
+        /// one line each. The drivers come from Windows Update and Windows installs them: SecHUD fetches
+        /// nothing itself. Returns 0 when Windows Update could be asked at all.
+        /// </summary>
+        public static int RunInstall(string resultFile, IEnumerable<string> ids)
+        {
+            var lines = new List<string>();
+            int code = 0;
+            try
+            {
+                var wantedIds = new HashSet<string>((ids ?? new string[0]).Where(IsUpdateId), StringComparer.OrdinalIgnoreCase);
+                Type type = Type.GetTypeFromProgID("Microsoft.Update.Session");
+                if (type == null) throw new InvalidOperationException("Windows Update is not available on this PC.");
+                dynamic session = Activator.CreateInstance(type);
+                session.ClientApplicationID = "SecHUD";
+                dynamic searcher = session.CreateUpdateSearcher();
+                dynamic found = searcher.Search(UpdateQuery);
+                dynamic wanted = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.UpdateColl"));
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (dynamic update in found.Updates)
+                {
+                    string id = Convert.ToString(update.Identity.UpdateID);
+                    if (!wantedIds.Contains(id)) continue;
+                    seen.Add(id);
+                    string title = Clean(Convert.ToString(update.Title));
+                    // Licence terms are for the person to read and accept, in Windows Update. SecHUD never accepts them.
+                    if (!Convert.ToBoolean(update.EulaAccepted)) { lines.Add("failed\t" + title + "\tlicence terms have to be accepted in Windows Update"); continue; }
+                    wanted.Add(update);
+                }
+                foreach (string missing in wantedIds.Where(id => !seen.Contains(id))) lines.Add("failed\tAn update Windows Update no longer offers\t" + missing);
+
+                if (Convert.ToInt32(wanted.Count) > 0)
+                {
+                    dynamic downloader = session.CreateUpdateDownloader();
+                    downloader.Updates = wanted;
+                    downloader.Download();
+
+                    dynamic ready = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.UpdateColl"));
+                    foreach (dynamic update in wanted)
+                    {
+                        if (Convert.ToBoolean(update.IsDownloaded)) ready.Add(update);
+                        else lines.Add("failed\t" + Clean(Convert.ToString(update.Title)) + "\tit could not be downloaded");
+                    }
+                    int count = Convert.ToInt32(ready.Count);
+                    if (count > 0)
+                    {
+                        dynamic installer = session.CreateUpdateInstaller();
+                        installer.Updates = ready;
+                        dynamic outcome = installer.Install();
+                        for (int i = 0; i < count; i++)
+                        {
+                            string title = Clean(Convert.ToString(ready.Item(i).Title));
+                            dynamic one = outcome.GetUpdateResult(i);
+                            int result = Convert.ToInt32(one.ResultCode);   // 2 succeeded, 3 succeeded with errors, 4 failed, 5 aborted
+                            if (result == 2 || result == 3) lines.Add("ok\t" + title);
+                            else lines.Add("failed\t" + title + "\tWindows error 0x" + Convert.ToInt32(one.HResult).ToString("X8"));
+                        }
+                        if (Convert.ToBoolean(outcome.RebootRequired)) lines.Add("restart");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                lines.Add("error\t" + Clean(ex.Message));
+                code = 1;
+            }
+            try
+            {
+                // This copy has administrator rights, so it only ever makes a new file. It never writes over one that is there.
+                using (var stream = new FileStream(resultFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream))
+                    foreach (string line in lines) writer.WriteLine(line);
+            }
+            catch { code = 2; }
+            return code;
+        }
+
+        private static string Clean(string text)
+        {
+            return (text ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
         }
     }
 }

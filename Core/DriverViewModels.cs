@@ -22,6 +22,10 @@ namespace SecHUD
     {
         public string Title { get; set; }
         public string Detail { get; set; }
+        /// <summary>Whether it is newer than the installed driver, in words.</summary>
+        public string Verdict { get; set; }
+        /// <summary>True when "Update drivers now" will install it.</summary>
+        public bool WillInstall { get; set; }
     }
 
     /// <summary>The Drivers tab of PC care: the list, what Windows Update offers, a report and a backup.</summary>
@@ -31,6 +35,9 @@ namespace SecHUD
         private bool driversLoaded;
         private bool driverUpdatesBusy;
         private bool driverBackupBusy;
+        private bool driverInstallBusy;
+        private List<DriverUpdate> offeredUpdates = new List<DriverUpdate>();
+        private DateTime? driverUpdatesChecked;
         private string driversTitle = "Looking at your drivers...";
         private string driversSub = "Reading the list from Windows. Nothing is changed.";
         private string driversListNote = "";
@@ -47,6 +54,7 @@ namespace SecHUD
         public ICommand RefreshDriversCommand { get; private set; }
         public ICommand CheckDriverUpdatesCommand { get; private set; }
         public ICommand OpenWindowsUpdateCommand { get; private set; }
+        public ICommand UpdateDriversCommand { get; private set; }
         public ICommand SaveDriverReportCommand { get; private set; }
         public ICommand BackupDriversCommand { get; private set; }
         public ICommand OpenDriverBackupCommand { get; private set; }
@@ -60,7 +68,8 @@ namespace SecHUD
         /// <summary>Off by default: the hundreds of drivers that come with Windows are rarely what anyone is looking for.</summary>
         public bool ShowWindowsDrivers { get { return showWindowsDrivers; } set { if (Set(ref showWindowsDrivers, value)) ShowDrivers(); } }
         public string DriverUpdateStatus { get { return driverUpdateStatus; } private set { Set(ref driverUpdateStatus, value); } }
-        public bool CanCheckDriverUpdates { get { return !driverUpdatesBusy; } }
+        public bool CanCheckDriverUpdates { get { return !driverUpdatesBusy && !driverInstallBusy; } }
+        public bool CanUpdateDrivers { get { return !driverUpdatesBusy && !driverInstallBusy; } }
         public string DriverBackupStatus { get { return driverBackupStatus; } private set { Set(ref driverBackupStatus, value); } }
         public bool CanBackupDrivers { get { return !driverBackupBusy; } }
         public bool HasDriverBackup { get { return lastDriverBackup.Length > 0; } }
@@ -72,6 +81,7 @@ namespace SecHUD
             RefreshDriversCommand = new RelayCommand(o => LoadDrivers(true));
             CheckDriverUpdatesCommand = new RelayCommand(o => CheckDriverUpdates());
             OpenWindowsUpdateCommand = new RelayCommand(o => OpenPage("ms-settings:windowsupdate-optionalupdates"));
+            UpdateDriversCommand = new RelayCommand(o => UpdateDriversNow());
             SaveDriverReportCommand = new RelayCommand(o => SaveDriverReport());
             BackupDriversCommand = new RelayCommand(o => BackupDrivers());
             OpenDriverBackupCommand = new RelayCommand(o => { if (!demoMode && lastDriverBackup.Length > 0) Launch(lastDriverBackup, ""); else if (demoMode) FooterNote = DemoNote; });
@@ -165,22 +175,42 @@ namespace SecHUD
                 : "Showing " + DriverRows.Count + "." + (hidden > 0 ? " The " + hidden + " that come with Windows are hidden." : "");
         }
 
+        private void ShowOfferedUpdates()
+        {
+            DriverUpdates.Clear();
+            foreach (DriverUpdate update in offeredUpdates)
+                DriverUpdates.Add(new DriverUpdateViewModel { Title = update.Title ?? "", Detail = update.Detail ?? "", Verdict = update.Verdict ?? "", WillInstall = update.Install });
+            Raise("CanUpdateDrivers");
+        }
+
         private async void CheckDriverUpdates()
         {
-            if (driverUpdatesBusy) return;
+            await CheckDriverUpdatesAsync();
+        }
+
+        /// <summary>Asks Windows Update what it offers and compares each one with what is installed. True when it answered.</summary>
+        private async Task<bool> CheckDriverUpdatesAsync()
+        {
+            if (driverUpdatesBusy || driverInstallBusy) return false;
             driverUpdatesBusy = true;
+            driverUpdatesChecked = null;
+            Raise("CanUpdateDrivers");
             Raise("CanCheckDriverUpdates");
-            DriverUpdates.Clear();
+            offeredUpdates = new List<DriverUpdate>();
+            ShowOfferedUpdates();
             try
             {
                 List<DriverUpdate> updates;
                 string problem = "";
                 if (demoMode)
                 {
+                    DateTime now = DateTime.Now;
                     updates = new List<DriverUpdate>
                     {
-                        new DriverUpdate { Title = "Realtek - Net - 10.72.524.2024", Detail = "For Realtek Gaming 2.5GbE Family Controller, by Realtek. Dated May 2026." },
-                        new DriverUpdate { Title = "Intel - System - 2406.5.5.0", Detail = "For Intel(R) Management Engine Interface, by Intel. Dated Feb 2026." }
+                        new DriverUpdate { Id = "11111111-1111-1111-1111-111111111111", Title = "Realtek - Net - 10.72.524.2026", Device = "Realtek Gaming 2.5GbE Family Controller", Date = now.AddMonths(-5),
+                            Detail = "For Realtek Gaming 2.5GbE Family Controller, by Realtek. Dated " + now.AddMonths(-5).ToString("MMM yyyy") + "." },
+                        new DriverUpdate { Id = "22222222-2222-2222-2222-222222222222", Title = "NVIDIA - Display - 31.0.15.3623", Device = "NVIDIA GeForce RTX 4070", Date = now.AddYears(-2),
+                            Detail = "For NVIDIA GeForce RTX 4070, by NVIDIA. Dated " + now.AddYears(-2).ToString("MMM yyyy") + "." }
                     };
                 }
                 else
@@ -196,16 +226,101 @@ namespace SecHUD
                 if (updates == null)
                 {
                     DriverUpdateStatus = "Windows Update could not be asked: " + problem + " You can still look yourself with Open Windows Update.";
-                    return;
+                    return false;
                 }
-                foreach (DriverUpdate update in updates) DriverUpdates.Add(new DriverUpdateViewModel { Title = update.Title ?? "", Detail = update.Detail ?? "" });
+                foreach (DriverUpdate update in updates) Drivers.Judge(update, allDrivers, driverProblems);
+                offeredUpdates = updates;
+                ShowOfferedUpdates();
+                int newer = updates.Count(u => u.Install);
                 DriverUpdateStatus = updates.Count == 0
                     ? "Windows Update has no driver updates for this PC. Checked " + DateTime.Now.ToString("h:mm tt") + "."
-                    : "Windows Update has " + updates.Count + (updates.Count == 1 ? " driver update" : " driver updates") + " for this PC. Install them in Windows Update, under Optional updates.";
+                    : "Windows Update has " + updates.Count + (updates.Count == 1 ? " driver update" : " driver updates") + " for this PC. "
+                        + (newer == 0 ? "None is newer than what you have, so there is nothing to install."
+                            : newer == updates.Count ? (newer == 1 ? "It is newer than what you have." : "All of them are newer than what you have.")
+                            : newer + (newer == 1 ? " is" : " are") + " newer than what you have.");
+                driverUpdatesChecked = DateTime.Now;
+                return true;
             }
             finally
             {
                 driverUpdatesBusy = false;
+                Raise("CanCheckDriverUpdates");
+                Raise("CanUpdateDrivers");
+            }
+        }
+
+        /// <summary>
+        /// "Update drivers now": has Windows Update download and install the offered drivers that are newer
+        /// than the installed ones. It asks first, Windows asks for permission, and nothing older goes in.
+        /// </summary>
+        private async void UpdateDriversNow()
+        {
+            if (driverInstallBusy || driverUpdatesBusy) return;
+            if (demoMode) { FooterNote = DemoNote; return; }
+            Func<List<DriverUpdate>> pick = () => offeredUpdates.Where(u => u.Install && Drivers.IsUpdateId(u.Id)).ToList();
+            List<DriverUpdate> chosen = pick();
+            if (chosen.Count == 0)
+            {
+                // One press does the whole job: if Windows Update has not been asked in the last few minutes, ask it now.
+                bool fresh = driverUpdatesChecked.HasValue && (DateTime.Now - driverUpdatesChecked.Value).TotalMinutes < 10;
+                if (!fresh && !await CheckDriverUpdatesAsync()) return;
+                chosen = pick();
+                if (chosen.Count == 0)
+                {
+                    FooterNote = offeredUpdates.Count == 0 ? "Windows Update has no driver updates for this PC." : "Nothing to install: none of the offered drivers is newer than what you have.";
+                    return;
+                }
+            }
+            bool elevated = Elevation.IsElevated;
+            string question = "Update " + chosen.Count + (chosen.Count == 1 ? " driver" : " drivers") + " now?\n\n"
+                + string.Join("\n", chosen.Select(u => "    " + u.Title)) + "\n\n"
+                + "Windows Update downloads and installs " + (chosen.Count == 1 ? "it" : "them") + ". SecHUD only asks it to.\n\n"
+                + "It can take several minutes. The screen may go black for a moment, a device may disconnect briefly, and Windows may need a restart to finish."
+                + (HasDriverBackup ? "" : "\n\nYou have no driver backup yet. To be able to go back, press No and use Back up my drivers first.")
+                + (elevated ? "" : "\n\nWindows asks for permission, because only an administrator may install drivers.");
+            if (Confirm == null || !Confirm(question)) return;
+
+            driverInstallBusy = true;
+            Raise("CanUpdateDrivers");
+            Raise("CanCheckDriverUpdates");
+            string file = Path.Combine(Store.Dir, "driver-update-result.txt");
+            try
+            {
+                try { File.Delete(file); } catch { }
+                DriverUpdateStatus = "Windows is downloading and installing. This can take several minutes. Leave SecHUD open.";
+                string arguments = Drivers.InstallArguments(file, chosen.Select(u => u.Id));
+                ToolRun run = await Task.Run(() =>
+                {
+                    try { return Drivers.Runner(Drivers.SelfExe(), arguments, 3600, !elevated); }
+                    catch (Exception ex) { return new ToolRun { Started = false, Error = ex.Message }; }
+                });
+                if (run == null || !run.Started)
+                {
+                    DriverUpdateStatus = "Windows was not given permission, so nothing was installed.";
+                    return;
+                }
+                DriverInstallResult result = Drivers.ReadInstallResult(file);
+                string summary = run.TimedOut ? "Windows Update took longer than an hour and SecHUD stopped waiting. Check Windows Update to see where it got to." : Drivers.Summary(result);
+                DriverUpdateStatus = summary;
+                FooterNote = result.Restart ? "Drivers updated. Restart the PC to finish." : "Driver update finished.";
+                if (result.Installed.Count > 0)
+                    AddEvents(new List<EventEntry> { new EventEntry { Ts = DateTime.Now.ToString("s"), Type = "drivers", Severity = "info", Msg = "Windows Update installed " + result.Installed.Count + " driver updates: " + string.Join(", ", result.Installed) } });
+                // What went in is no longer on offer, and the driver list has changed.
+                offeredUpdates = offeredUpdates.Where(u => !result.Installed.Contains(u.Title ?? "")).ToList();
+                foreach (DriverUpdate update in offeredUpdates.Where(u => chosen.Contains(u))) { update.Install = false; update.Verdict = "It did not go in this time. Try it in Windows Update."; }
+                ShowOfferedUpdates();
+                LoadDrivers(true);
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("driver update", ex);
+                DriverUpdateStatus = "The update stopped: " + ex.Message;
+            }
+            finally
+            {
+                try { File.Delete(file); } catch { }
+                driverInstallBusy = false;
+                Raise("CanUpdateDrivers");
                 Raise("CanCheckDriverUpdates");
             }
         }
