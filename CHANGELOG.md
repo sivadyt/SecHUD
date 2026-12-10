@@ -3,6 +3,16 @@
 The newest version is at the top. The text under each version is what people see in the app
 when an update is available.
 
+## 0.9.4
+
+- **Administrator mode.** A new switch in Settings, off unless you turn it on. With it on,
+  SecHUD asks Windows for administrator rights each time it starts, so virus scans and sign-in
+  records work without extra prompts. Windows shows its own permission prompt every time,
+  including at sign-in. Recommended and Custom leave the switch alone.
+- With administrator rights, web pages and reports are opened through the desktop, so your
+  browser does not start with those rights too.
+- A Windows account that is not an administrator cannot turn the switch on, and SecHUD says why.
+
 ## 0.9.3
 
 - **PC care.** A fifth area at the top, next to Inventory. It reads this PC when you open it and

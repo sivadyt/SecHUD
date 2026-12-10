@@ -35,6 +35,7 @@ namespace SecHUD
             viewModel.RestartRequested += OnRestartRequested;
             viewModel.ShowMessage = ShowInfo;
             viewModel.Navigate = GoTo;
+            viewModel.RestartAsAdmin = RestartAsAdmin;
             viewModel.CopyToClipboard = CopyText;
             viewModel.PropertyChanged += OnViewModelChanged;
             RestorePlacement();
@@ -423,6 +424,23 @@ namespace SecHUD
         public void AnnounceUpdated()
         {
             viewModel.AnnounceUpdated();
+        }
+
+        public void Announce(string note)
+        {
+            viewModel.Announce(note);
+        }
+
+        /// <summary>
+        /// Administrator mode was just switched on: start again through Windows' permission prompt. When the
+        /// new copy has started, this one closes, and the new one waits for it to go.
+        /// </summary>
+        private string RestartAsAdmin()
+        {
+            string outcome = Elevation.Relaunch(System.Reflection.Assembly.GetExecutingAssembly().Location, new string[0]);
+            if (outcome.Length > 0) return outcome;
+            Dispatcher.BeginInvoke(new Action(() => OnTrayExit(this, EventArgs.Empty)));
+            return "";
         }
 
         /// <summary>The new version is in place: start it, then close this copy. The new one waits for this one to go.</summary>

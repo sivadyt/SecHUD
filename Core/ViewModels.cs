@@ -942,6 +942,12 @@ namespace SecHUD
         }
 
         /// <summary>Shown in the footer right after an update has restarted the program.</summary>
+        /// <summary>A line for the footer at start, for something the user should know once.</summary>
+        public void Announce(string note)
+        {
+            if (!string.IsNullOrEmpty(note)) FooterNote = note;
+        }
+
         public void AnnounceUpdated()
         {
             FooterNote = "UPDATED TO VERSION " + Updater.CurrentVersion.ToString(3);
@@ -2128,7 +2134,7 @@ namespace SecHUD
             {
                 string path = Report.Save(lastResult, Store.ReadRecentEvents(100));
                 FooterNote = "REPORT SAVED: " + path.ToUpperInvariant();
-                Process.Start(path);
+                Launch(path, "");
             }
             catch (Exception ex)
             {
@@ -2167,6 +2173,7 @@ namespace SecHUD
             DiscordState = config.DiscordWebhookProtected.Length > 0 ? "SAVED" : "NOT SET";
             ProxmoxSecretState = config.ProxmoxSecretProtected.Length > 0 ? "SAVED" : "NOT SET";
             try { SetStartWithWindows = StartupEntry.IsEnabled(); } catch { SetStartWithWindows = false; }
+            RefreshAdmin();
             RefreshMode();
         }
 
@@ -2354,8 +2361,10 @@ namespace SecHUD
         {
             try
             {
-                if (string.IsNullOrEmpty(argument)) Process.Start(program);
-                else Process.Start(program, argument);
+                // With administrator rights, pages and files are handed to the desktop, so the browser does not inherit them.
+                string[] command = Elevation.OpenCommand(program, argument, Elevation.IsElevated);
+                if (string.IsNullOrEmpty(command[1])) Process.Start(command[0]);
+                else Process.Start(command[0], command[1]);
             }
             catch (Exception ex)
             {

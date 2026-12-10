@@ -84,6 +84,12 @@ namespace SecHUD
         /// </summary>
         [DataMember(Name = "reviewed", Order = 34)] public bool Reviewed { get; set; }
 
+        /// <summary>
+        /// Administrator mode. Off unless the user turns it on: SecHUD then asks Windows for administrator
+        /// rights each time it starts. Recommended and Custom leave it alone.
+        /// </summary>
+        [DataMember(Name = "runAsAdmin", Order = 35)] public bool RunAsAdmin { get; set; }
+
         /// <summary>False until the first-run welcome has been answered.</summary>
         [DataMember(Name = "welcomed", Order = 27)] public bool Welcomed { get; set; }
 

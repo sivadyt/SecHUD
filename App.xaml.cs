@@ -36,8 +36,11 @@ namespace SecHUD
 
             // One copy at a time: two scanners would fight over the same data files. After an
             // update the old copy is still closing, so the new one waits for it to let go.
+            // "--elevated" marks a copy that was started again to get administrator rights. The copy that
+            // started it is still closing, so this one waits for it as well.
+            bool askedForAdmin = Elevation.HasFlag(e.Args);
             bool isFirst = false;
-            DateTime giveUp = DateTime.UtcNow.AddSeconds(afterUpdate ? 30 : 0);
+            DateTime giveUp = DateTime.UtcNow.AddSeconds(afterUpdate || askedForAdmin ? 30 : 0);
             while (true)
             {
                 instanceLock = new Mutex(true, @"Local\SecHUD.App", out isFirst);
@@ -54,6 +57,30 @@ namespace SecHUD
                 return;
             }
 
+            // Administrator mode, when the user has switched it on: start again through Windows' own
+            // permission prompt and close this copy. A no at the prompt just carries on without the rights.
+            string adminNote = "";
+            try
+            {
+                AppConfig startConfig = Store.LoadConfig();
+                if (Elevation.ShouldRelaunch(startConfig != null && startConfig.RunAsAdmin, Elevation.State(), askedForAdmin))
+                {
+                    string outcome = Elevation.Relaunch(System.Reflection.Assembly.GetExecutingAssembly().Location, e.Args);
+                    if (outcome.Length == 0)
+                    {
+                        Shutdown();
+                        return;
+                    }
+                    adminNote = outcome == Elevation.Declined
+                        ? "Windows was not given permission, so SecHUD is running without administrator rights this time."
+                        : "SecHUD could not start as administrator: " + outcome;
+                }
+            }
+            catch (Exception ex)
+            {
+                Store.LogError("administrator mode", ex);
+            }
+
             // Clears away what the last update set aside. Does nothing when there is nothing to clear.
             Updater.CleanupAfterUpdate(Updater.AppDir);
 
@@ -66,6 +93,7 @@ namespace SecHUD
             // "--tray" is how the Start with Windows entry launches it: watching, but out of the way.
             bool startHidden = e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
             if (afterUpdate) window.AnnounceUpdated();
+            else window.Announce(adminNote);
             if (!startHidden || afterUpdate) window.Show();
         }
 

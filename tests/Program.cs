@@ -83,6 +83,7 @@ static partial class Tests
             VirusScansInTheWindow();
             HelpersAndUndo();
             PcCareArea();
+            AdministratorMode();
             PlatformTests();
         }
         catch (Exception ex)
@@ -2532,6 +2533,133 @@ static partial class Tests
             JunkInfo realTempInfo = PcCare.MeasureTemp(DateTime.Now);
             Console.WriteLine("INFO  real leftovers: Recycle Bin " + realBinInfo.Count + " files " + PcCare.SizeText(realBinInfo.Bytes) + ", temp " + realTempInfo.Count + " files " + PcCare.SizeText(realTempInfo.Bytes));
             Check("the Recycle Bin and the temp folder can be measured", realBinInfo.Bytes >= 0 && realBinInfo.Count >= 0 && realTempInfo.Bytes >= 0);
+        }
+    }
+
+    static void AdministratorMode()
+    {
+        // When to ask Windows for administrator rights at start.
+        Check("SecHUD asks for administrator rights only when the switch is on and the account can have them",
+            Elevation.ShouldRelaunch(true, Elevation.Able, false)
+            && !Elevation.ShouldRelaunch(false, Elevation.Able, false)        // switch off: never
+            && !Elevation.ShouldRelaunch(true, Elevation.Elevated, false)     // already has them
+            && !Elevation.ShouldRelaunch(true, Elevation.Unable, false)       // a standard account: never asks for someone else's password
+            && !Elevation.ShouldRelaunch(true, Elevation.Able, true)          // already asked once: no loop
+            && !Elevation.ShouldRelaunch(true, null, false) && !Elevation.ShouldRelaunch(true, "something else", false));
+        Check("a copy started again carries its arguments and the flag exactly once", Elevation.Arguments(new[] { "--tray" }) == "--tray --elevated"
+            && Elevation.Arguments(new[] { "--after-update", "--elevated", "--ELEVATED" }) == "--after-update --elevated" && Elevation.Arguments(null) == "--elevated"
+            && Elevation.Arguments(new[] { "C:\\My Files\\x", "", " " }) == "\"C:\\My Files\\x\" --elevated"
+            && Elevation.HasFlag(new[] { "--tray", "--Elevated" }) && !Elevation.HasFlag(new[] { "--tray" }) && !Elevation.HasFlag(null));
+
+        // With administrator rights, pages and files are handed to the desktop so the browser does not get those rights.
+        Check("with administrator rights a web page is opened through the desktop, not by SecHUD itself",
+            Elevation.OpenCommand("https://www.google.com/search?q=plex+port", "", true).SequenceEqual(new[] { "explorer.exe", "\"https://www.google.com/search?q=plex+port\"" })
+            && Elevation.OpenCommand("ms-settings:storagesense", "", true)[0] == "explorer.exe" && Elevation.OpenCommand("windowsdefender:", "", true)[0] == "explorer.exe"
+            && Elevation.OpenCommand("C:\\Users\\ty\\AppData\\Local\\SecHUD\\report.html", "", true).SequenceEqual(new[] { "explorer.exe", "\"C:\\Users\\ty\\AppData\\Local\\SecHUD\\report.html\"" }));
+        Check("without them nothing changes, and programs are always started as before",
+            Elevation.OpenCommand("https://example.com/", "", false).SequenceEqual(new[] { "https://example.com/", "" })
+            && Elevation.OpenCommand("notepad.exe", "\"C:\\x\\config.json\"", true).SequenceEqual(new[] { "notepad.exe", "\"C:\\x\\config.json\"" })
+            && Elevation.OpenCommand("notepad.exe", "", true)[0] == "notepad.exe" && Elevation.OpenCommand("C:\\Tools\\run.exe", "", true)[0] == "C:\\Tools\\run.exe"
+            && Elevation.OpenCommand("https://bad\" & calc", "", true)[0] == "https://bad\" & calc" && Elevation.OpenCommand(null, null, true).SequenceEqual(new[] { "", "" }));
+        Check("an address or a full path goes to the desktop, a bare word does not", Elevation.IsShellTarget("https://github.com/sivadyt/SecHUD") && Elevation.IsShellTarget("D:/reports/a.html")
+            && !Elevation.IsShellTarget("explorer") && !Elevation.IsShellTarget("C:") && !Elevation.IsShellTarget("1x:foo") && !Elevation.IsShellTarget("") && !Elevation.IsShellTarget(null)
+            && !Elevation.IsShellTarget("C:\\a\\b.cmd") && !Elevation.IsShellTarget("C:\\a\\b.bat"));
+
+        Func<string> realState = Elevation.StateReader;
+        Func<string, string, string> realStarter = Elevation.Starter;
+        try
+        {
+            var starts = new List<string>();
+            Elevation.Starter = (exe, arguments) => { starts.Add(exe + " | " + arguments); return ""; };
+            Check("starting again goes through Windows' prompt with the right command", Elevation.Relaunch("C:\\Apps\\SecHUD.exe", new[] { "--tray" }) == ""
+                && starts.SequenceEqual(new[] { "C:\\Apps\\SecHUD.exe | --tray --elevated" }) && Elevation.Relaunch("", null).Length > 0 && starts.Count == 1);
+            Elevation.Starter = (exe, arguments) => { throw new InvalidOperationException("no shell"); };
+            Check("a start that fails is reported, not thrown", Elevation.Relaunch("C:\\Apps\\SecHUD.exe", null) == "no shell");
+            Elevation.StateReader = () => { throw new PlatformNotSupportedException(); };
+            Check("an account that cannot be read counts as one that cannot have the rights", Elevation.State() == Elevation.Unable && !Elevation.IsElevated);
+
+            // The switch in Settings.
+            File.Delete(Store.ConfigPath);
+            Elevation.StateReader = () => Elevation.Unable;
+            var vm = new MainViewModel();
+            var asked = new List<string>();
+            var messages = new List<string>();
+            var restarts = new List<string>();
+            bool answer = false;
+            string restartResult = "";
+            vm.Confirm = question => { asked.Add(question); return answer; };
+            vm.ShowMessage = text => messages.Add(text);
+            vm.RestartAsAdmin = () => { restarts.Add("restart"); return restartResult; };
+            Check("administrator mode is off on a new install, and Recommended does not turn it on", !vm.AdminMode && vm.AdminButton == "Turn on" && vm.AdminStatus == "Off. SecHUD runs like any other program."
+                && !AppConfig.CreateNew().RunAsAdmin && !Store.LoadConfig().RunAsAdmin && vm.IsRecommended);
+
+            vm.ToggleAdminCommand.Execute(null);
+            Check("a standard account is told why it cannot be used, and nothing is changed", messages.Count == 1 && messages[0].StartsWith("This Windows account is not an administrator")
+                && asked.Count == 0 && !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && restarts.Count == 0);
+
+            Elevation.StateReader = () => Elevation.Able;
+            vm.ToggleAdminCommand.Execute(null);
+            Check("turning it on says what it costs and asks first", asked.Count == 1 && asked[0].StartsWith("Turn on administrator mode?") && asked[0].Contains("every time SecHUD starts")
+                && asked[0].Contains("at sign-in") && asked[0].EndsWith("SecHUD restarts now, and Windows will ask.") && !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && restarts.Count == 0);
+
+            answer = true;
+            vm.ToggleAdminCommand.Execute(null);
+            Check("a yes saves the switch and restarts through Windows' prompt", vm.AdminMode && vm.AdminButton == "Turn off" && Store.LoadConfig().RunAsAdmin && restarts.Count == 1
+                && vm.Events.Any(e => (e.RawMessage ?? e.Message ?? "").Contains("administrator mode turned on")));
+            Check("Recommended still counts as Recommended with the switch on", vm.IsRecommended && Store.LoadConfig().MatchesRecommended());
+
+            vm.ToggleAdminCommand.Execute(null);
+            Check("turning it off needs no question and is saved", !vm.AdminMode && !Store.LoadConfig().RunAsAdmin && asked.Count == 2 && vm.SettingsStatus == "Administrator mode is off."
+                && vm.AdminStatus == "Off. SecHUD runs like any other program.");
+
+            restartResult = Elevation.Declined;
+            vm.ToggleAdminCommand.Execute(null);
+            Check("a no at Windows' prompt keeps the switch on and says it will ask again", vm.AdminMode && Store.LoadConfig().RunAsAdmin && restarts.Count == 2
+                && vm.SettingsStatus.StartsWith("Administrator mode is on. Windows was not given permission just now") && vm.AdminStatus.StartsWith("On, but Windows was not given permission this time."));
+
+            // Saving the other settings must not lose the switch.
+            vm.SaveSettingsCommand.Execute(null);
+            vm.UseCustomCommand.Execute(null);
+            vm.UseRecommendedCommand.Execute(null);
+            Check("saving settings and switching between Recommended and Custom keep the switch", Store.LoadConfig().RunAsAdmin && vm.AdminMode);
+
+            // Already running as administrator (started that way by hand): nothing to restart.
+            vm.ToggleAdminCommand.Execute(null);
+            Elevation.StateReader = () => Elevation.Elevated;
+            var admin = new MainViewModel();
+            admin.Confirm = question => { asked.Add(question); return true; };
+            admin.RestartAsAdmin = () => { restarts.Add("restart"); return ""; };
+            Check("a copy started as administrator by hand says so", !admin.AdminMode && admin.AdminStatus == "Off. This copy was started as administrator by hand.");
+            int before = restarts.Count;
+            admin.ToggleAdminCommand.Execute(null);
+            Check("with the rights already there, turning it on does not restart", admin.AdminMode && restarts.Count == before && !asked.Last().Contains("restarts now")
+                && admin.AdminStatus == "On. SecHUD has administrator rights now." && admin.SettingsStatus == "Administrator mode is on.");
+            admin.ToggleAdminCommand.Execute(null);
+            Check("turning it off while it has the rights says they last until SecHUD is closed", !admin.AdminMode && admin.SettingsStatus == "Administrator mode is off. This copy keeps its rights until you close SecHUD.");
+
+            // The demo never changes it.
+            File.Delete(Store.ConfigPath);
+            Elevation.StateReader = () => Elevation.Able;
+            var demo = new MainViewModel();
+            demo.LoadDemo();
+            demo.Confirm = question => true;
+            demo.RestartAsAdmin = () => { restarts.Add("demo"); return ""; };
+            demo.ToggleAdminCommand.Execute(null);
+            Check("the demo never switches administrator mode or restarts", !demo.AdminMode && !restarts.Contains("demo") && demo.FooterNote.StartsWith("Demo:"));
+        }
+        finally
+        {
+            Elevation.StateReader = realState;
+            Elevation.Starter = realStarter;
+            File.Delete(Store.ConfigPath);
+        }
+
+        // On Windows, ask the real account. Nothing is started.
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            string state = Elevation.State();
+            Console.WriteLine("INFO  this account, as Windows describes it: " + state);
+            Check("Windows says whether this account has, can have or cannot have administrator rights", state == Elevation.Elevated || state == Elevation.Able || state == Elevation.Unable);
         }
     }
 

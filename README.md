@@ -351,6 +351,23 @@ SecHUD with Windows. It leaves alone what only you can know: your Wi-Fi name, ph
 ignored programs and approved devices. Custom changes nothing by itself. It unlocks every
 switch. Switching to Recommended always asks first and lists exactly what will change.
 
+### Administrator mode
+
+SecHUD normally runs like any other program, without administrator rights. Settings has a
+switch for people who want it to have them. It is off unless you turn it on.
+
+- With it on, SecHUD starts again through Windows' own permission prompt every time it opens,
+  including when it starts with Windows at sign-in. Say no and it carries on without the rights.
+- What you get: virus scans and the sign-in records work without their own prompts.
+- What it costs: a mistake in SecHUD could then change more of the PC. That is why it is a choice.
+- SecHUD never sets up a silent way to start with full rights. The program lives in a folder
+  your own programs can write to, so a silent route would let anything running as you borrow
+  those rights. Windows asks every time on purpose.
+- On a Windows account that is not an administrator the switch cannot be turned on. Windows
+  would ask for someone else's password, and SecHUD would then watch that person's account.
+- While it has the rights, SecHUD opens web pages and reports through the desktop, so the
+  browser starts the normal way.
+
 Export report (bottom right) saves an HTML report to `Documents\SecHUD Reports`. The window can
 be resized or maximized, and it opens at the size you left it.
 
@@ -428,7 +445,8 @@ Everything is plain JSON or text under `%LOCALAPPDATA%\SecHUD`:
 - A firewall or antivirus change is noticed live through the registry. If a product keeps its
   switch somewhere else, the change is found on the next scan.
 - The maker list is a snapshot of the IEEE registry, so a very new maker can show up blank.
-- SecHUD runs as a normal user and never asks for admin.
+- SecHUD runs as a normal user unless you turn on administrator mode. Without it, a few things
+  ask Windows for permission when you use them (some virus scans, turning on full detection).
 - PC care lists programs from Windows' installed list. Apps from the Microsoft Store are not in
   that list, so they are not shown.
 - Sizes are what each program reports, or its install folder. Saves and downloads a program keeps
@@ -463,6 +481,7 @@ leaves your network. Exported reports leave out your public address.
 | `Core/Guide.cs` | The plain-words text: placards, ports explained, the first-scan review |
 | `Core/Defender.cs` | Virus scans and the caught list, through Windows Defender |
 | `Core/PcCare.cs` | Crashed programs, junk files and the installed program list |
+| `Core/Elevation.cs` | Administrator mode: when to ask Windows, and opening pages safely with those rights |
 | `Core/ViewModels.cs`, `Core/HomeViewModels.cs`, `Core/CareViewModels.cs`, `Core/PcCareViewModels.cs` | What the window binds to, and the scan loop |
 | `MainWindow.xaml`, `App.xaml` | The window and its theme |
 | `tests/` | Automated tests and the live test script |

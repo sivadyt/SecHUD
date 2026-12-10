@@ -946,6 +946,17 @@
                                     </StackPanel>
                                 </Button>
                                 <TextBlock Text="{Binding SettingsStatus}" Style="{StaticResource SoftText}" Foreground="{StaticResource CyanBrush}" Margin="0,14,0,0"/>
+
+                                <!-- Administrator mode: its own switch, left alone by Recommended and Custom -->
+                                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,22,0,0" Padding="0,16,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Administrator mode" Style="{StaticResource SectionHead}"/>
+                                        <TextBlock Text="{Binding AdminStatus}" Foreground="White" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                        <TextBlock Style="{StaticResource SoftText}" Margin="0,6,0,0"
+                                                   Text="With it on, Windows asks for permission every time SecHUD starts, including at sign-in. In return, virus scans and sign-in records work without extra prompts. Leave it off unless you want that."/>
+                                        <Button Style="{StaticResource OutlineButton}" Content="{Binding AdminButton}" Command="{Binding ToggleAdminCommand}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- Recommended: a plain list of what is on -->
